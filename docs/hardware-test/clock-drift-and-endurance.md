@@ -5,7 +5,11 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
 ## Clock drift and endurance
 
 The physical microphone and virtual output use different clocks; this is the
-acceptance test for Aggregate Device drift compensation.
+acceptance test for whatever bridges them: since 2026-11-29 the split
+transport's drift servo by default, and Aggregate Device drift
+compensation when the app is launched with
+`NOICAN_AGGREGATE_TRANSPORT=1`. Record which transport ran from the
+routing line (`Split output routing` or `Aggregate output routing`).
 
 1. Use a physical USB microphone where possible, because its clock is
    clearly independent from BlackHole.
@@ -18,9 +22,11 @@ acceptance test for Aggregate Device drift compensation.
    - no increasing timing error,
    - no engine fault,
    - bounded memory use,
-   - Aggregate Device remains alive.
+   - on the aggregate transport only: Aggregate Device remains alive;
+     on the split transport: the underrun counter stays at zero.
 6. Repeat sleep/wake, microphone disconnect/reconnect, and app quit/relaunch.
-   Resource teardown must not leave a visible or reusable stale aggregate.
+   Resource teardown must not leave a visible or reusable stale aggregate
+   (aggregate transport only).
 
 Record this result separately for each macOS major version under support,
 especially macOS 26.

@@ -803,7 +803,10 @@ The decision is made from *live* facts at effect time, because a
 rate-change rebuild can race a profile flip. The aggregate path
 remains for two cases only. A device sitting at a rate the split
 transport cannot convert goes to it, because its `ensure48k`
-produces the precise refusal. And when the nominal rate cannot be
+produces the precise refusal; that includes a nominal rate that is
+not a whole number of hertz, which the engine's capture-rate
+validation rejects while `ensure48k` accepts anything within half
+a hertz of 48 kHz. And when the nominal rate cannot be
 read at all, the reducer's snapshot decides as before: a
 `.nativeRate` pre-flight takes the split path, anything else falls
 open onto the aggregate path, where `ensure48k` either returns at

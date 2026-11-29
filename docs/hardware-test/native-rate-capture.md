@@ -123,8 +123,11 @@ Run the non-48 kHz microphone procedure above; the build passes when:
 3. **No drift artifacts**: a 30-minute session produces no clock-drift
    clicks, gaps, pitch wobble, or accumulating timing error — on a
    44.1 kHz device this also proves the servo at a non-integer ratio.
-4. **Aggregate path unchanged**: the built-in / USB 48 kHz microphone
-   path behaves exactly as before (behavior, quality, latency).
+4. **Aggregate path unchanged**: with `NOICAN_AGGREGATE_TRANSPORT=1`
+   (since 2026-11-29 a 48 kHz microphone otherwise takes the split
+   transport too; confirm `Aggregate output routing` in the log), the
+   built-in / USB 48 kHz microphone path behaves exactly as before
+   (behavior, quality, latency).
 5. **Strength alignment**: 50% strength on the split path produces a
    single voice (no comb-filter/double voice).
 6. **Rate-change recovery**: an A2DP ↔ HFP renegotiation while running

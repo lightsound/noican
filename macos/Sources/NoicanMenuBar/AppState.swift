@@ -455,6 +455,9 @@ extension AppState {
             }
             return true
         }
+        guard abs(nominal - nominal.rounded()) <= 1e-6 else {
+            return true
+        }
         if case .unsupported = CaptureSupport.classify(
             supports48kHz: false, nominalRate: nominal
         ) {

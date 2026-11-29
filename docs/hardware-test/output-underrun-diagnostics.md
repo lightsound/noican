@@ -48,8 +48,12 @@ exactly that failure mode before the worker was promoted: chronic
 41–49% budget misses on the heaviest model then registered and
 one-shot 40 ms stalls even on light models).
 
-1. Select On with a 48 kHz microphone (aggregate path) and record from
-   the virtual device throughout. Confirm the transport line reads
+1. Select On with a 48 kHz microphone and record from the virtual
+   device throughout. Since 2026-11-29 this is the split transport;
+   the routing line names the transport (`Split output routing` or
+   `Aggregate output routing`), so record which one ran. For a run on
+   the aggregate transport, launch with `NOICAN_AGGREGATE_TRANSPORT=1`
+   and `NOICAN_SPLIT_CUSHION_MS` unset. Confirm the transport line reads
    `worker realtime scheduling true` and
    `Rosetta-translated process false`.
 2. For each of `DPDFNet2 48k HR` and `DeepFilterNet3 48k` (controls:
@@ -69,8 +73,9 @@ one-shot 40 ms stalls even on light models).
 5. Cross-check audibly: models that logged underruns must be the same
    ones whose recordings stutter; the recording of a model with zero
    underruns must be free of dropouts.
-6. Repeat step 2 for one suspect on the split transport (a Bluetooth
-   or 44.1 kHz microphone) to confirm the counter works there too. Do
+6. Repeat step 2 for one suspect on the other transport (launch with
+   `NOICAN_AGGREGATE_TRANSPORT=1` for the aggregate transport) to
+   confirm the counter works there too, and check the routing line. Do
    not compare split counts against aggregate counts numerically: the
    split ring is primed with a ~50 ms cushion the drift servo then
    maintains, so a single split underrun means the worker fell behind
