@@ -50,8 +50,10 @@ with a recording of the virtual microphone instead of a reference
 tone and for 50 to 80 minutes instead of two hours, two runs per
 transport: the aggregate transport **fails** "no periodic click,
 duplicate block, or dropped block" on the built-in microphone both
-times (half of every 512 frames zero from 37 and from 61 minutes,
-silence 15 to 20 minutes later) while "no engine fault" and
+times (dropouts of exactly 256 samples from 37 and from 61 minutes
+— half of every 512 frames in the first run, about 58 a second in
+the second — then silence or near silence 15 to 20 minutes later)
+while "no engine fault" and
 "Aggregate Device remains alive" pass, which is the problem: the app
 does not notice. The split transport showed no such pattern in two
 runs of 75 minutes and is the default since. A two-hour run of the split
