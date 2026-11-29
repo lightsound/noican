@@ -155,6 +155,11 @@ final class AppState: ObservableObject {
                     try AggregateDevice.ensure48k(
                         virtualOutput, role: "virtual output \"\(virtualOutput.name)\""
                     )
+                    if AudioDeviceCatalog.advertisesSampleRate(input.id, 48_000) == true {
+                        _ = try? AggregateDevice.ensure48k(
+                            input, role: "microphone \"\(input.name)\""
+                        )
+                    }
                     let rate = AudioDeviceCatalog.nominalSampleRate(input.id) ?? 0
                     captureRate = rate
                     try engine.startNative(
@@ -421,8 +426,12 @@ extension AppState {
         for device: AudioObjectID,
         snapshot: CaptureSupport?
     ) -> Bool {
-        if ProcessInfo.processInfo.environment["NOICAN_SPLIT_CUSHION_MS"] != nil {
+        let environment = ProcessInfo.processInfo.environment
+        if environment["NOICAN_SPLIT_CUSHION_MS"] != nil {
             return false
+        }
+        guard environment["NOICAN_AGGREGATE_TRANSPORT"] != nil else {
+            return needsAggregateRefusal(for: device, snapshot: snapshot)
         }
         if let advertises48k = AudioDeviceCatalog.advertisesSampleRate(device, 48_000) {
             return advertises48k
@@ -437,6 +446,27 @@ extension AppState {
             return false
         }
         return true
+    }
+
+    private nonisolated static func needsAggregateRefusal(
+        for device: AudioObjectID,
+        snapshot: CaptureSupport?
+    ) -> Bool {
+        guard let nominal = AudioDeviceCatalog.nominalSampleRate(device) else {
+            if case .nativeRate = snapshot {
+                return false
+            }
+            return true
+        }
+        guard abs(nominal - nominal.rounded()) <= 1e-6 else {
+            return true
+        }
+        if case .unsupported = CaptureSupport.classify(
+            supports48kHz: false, nominalRate: nominal
+        ) {
+            return true
+        }
+        return false
     }
 
     private func finishStart(captureRate: Double?, error: String?) {

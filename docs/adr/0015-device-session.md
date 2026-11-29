@@ -350,8 +350,8 @@ Highest native capture rate the split transport accepts, in Hz.
 The resampler handles any ratio; this bounds its filter memory and
 the transport's per-pass work (a 192 kHz device delivers four native
 samples per engine sample). Devices above 48 kHz normally also
-advertise 48 kHz and take the aggregate path; the bound is for the
-odd interface that does not.
+advertise 48 kHz and are asked to run there before capture; the
+bound is for the odd interface that does not.
 
 Source: `crates/noican-core/src/capture.rs`, `MAX_RATIO_TERM`.
 

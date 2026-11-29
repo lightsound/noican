@@ -232,7 +232,8 @@ Source: `macos/NoicanState/Tests/NoicanStateTests/NativeRateReducerTests.swift`,
 
 A device idling exactly at 48 kHz without advertising it in
 its rate list is convertible too (1/1 through the same
-resampler); the live probe still prefers the aggregate path.
+resampler) and, like every convertible device, takes the split
+transport (see transport-shape-decision).
 
 ## capture-support-in-state
 
@@ -245,7 +246,9 @@ reducer pre-flight selections without touching Core Audio.
 Source: `macos/NoicanState/Sources/NoicanState/InputDevice.swift`, `CaptureSupport.engineRate`.
 
 The device can run at the 48 kHz engine rate: captured through
-the private Aggregate Device (the original, unchanged path).
+the split transport at 48 kHz since 2026-11-29; before that, and
+still behind `NOICAN_AGGREGATE_TRANSPORT`, through the private
+Aggregate Device (see transport-shape-decision).
 
 Source: `macos/NoicanState/Sources/NoicanState/InputDevice.swift`, `CaptureSupport.classify`.
 
@@ -430,7 +433,9 @@ hardware sessions are scarce. One environment variable,
 `NOICAN_SPLIT_CUSHION_MS`, turns a single session into a sweep
 without a rebuild: when it is set, every microphone takes the split
 transport and the output cushion is that many milliseconds; when it
-is unset nothing changes. The variable carries both the switch and
+is unset the cushion is the shipped one. (Since 2026-11-29 the split
+transport is the default anyway, see transport-shape-decision; the
+variable still sets the cushion.) The variable carries both the switch and
 the value so the two cannot disagree. It is read once per start, on
 the starting thread. A value that is not a whole number from 1 to
 500 refuses the start by name instead of falling back, because a
@@ -775,29 +780,55 @@ transport-shape decision below.
 
 Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.shouldUseAggregate`.
 
-Transport shape for a start effect: 48 kHz-capable microphones
-keep the original aggregate path unchanged; other devices
-(Bluetooth telephony profiles, 44.1 kHz-family devices) are
-captured natively through the split transport and resampled
-inside it by the exact ratio (issue #7). Decided from
-*live* facts at effect time — a rate-change rebuild can race a
-profile flip, and a device that meanwhile reached a
-48 kHz-capable state must take the aggregate path instead of
-failing rate validation.
+Decided 2026-11-29, replacing the rule that 48 kHz-capable
+microphones take the aggregate path.
 
-When the advertised-rate list is unreadable (the tri-state probe
-reads nil), the live *nominal rate* — readable independently —
-outranks the reducer's possibly stale snapshot: a device sitting
-at a rate the split transport cannot convert (outside the
-resampler's 8–192 kHz range) goes to the aggregate path, whose
-`ensure48k` produces the precise refusal. Only for a live
-convertible (or unreadable) nominal does the snapshot decide: a
-`.nativeRate` pre-flight takes the split path — failing open onto
-the aggregate would poll `ensure48k` for two seconds and then
-fail a device the reducer already approved for native capture —
-while unknown or non-native snapshots keep Phase 0's fail-open
-behavior (a device idling at 48 kHz with an unreadable rate list
-therefore still reaches `ensure48k`, which returns immediately).
+Transport shape for a start effect: every microphone whose live
+nominal rate the split transport can convert (8 to 192 kHz) is
+captured through the split transport. The reason is a measured
+failure, not a preference: on the aggregate transport the audio
+reaching the virtual microphone broke after about 37 minutes and
+was silent after about an hour on the built-in microphone, with no
+counter or fault in the app, while the split transport ran 75
+minutes clean
+(`docs/acceptance/2026-11-29-aggregate-long-run-failure-and-split-control.md`).
+The mechanism is inferred, not proven: the aggregate's IO also
+reads the Noican device's input, and the driver clears its whole
+ring when a reader is ahead of the last write; the split transport
+opens that device for output only and corrects clock drift itself.
+The cost is the split cushion's added delay, which the hardware
+sweep of the split-cushion experiment still has to measure.
+
+The decision is made from *live* facts at effect time, because a
+rate-change rebuild can race a profile flip. The aggregate path
+remains for two cases only. A device sitting at a rate the split
+transport cannot convert goes to it, because its `ensure48k`
+produces the precise refusal; that includes a nominal rate that is
+not a whole number of hertz, which the engine's capture-rate
+validation rejects while `ensure48k` accepts anything within half
+a hertz of 48 kHz. And when the nominal rate cannot be
+read at all, the reducer's snapshot decides as before: a
+`.nativeRate` pre-flight takes the split path, anything else falls
+open onto the aggregate path, where `ensure48k` either returns at
+once or refuses.
+
+`NOICAN_AGGREGATE_TRANSPORT`, when present in the environment,
+restores the former rule (advertised 48 kHz support means
+aggregate) so the failure can be reproduced and the two transports
+compared without a rebuild. Like `NOICAN_SPLIT_CUSHION_MS`, which
+outranks it, it is an experiment switch and goes away with the
+decision to delete the aggregate transport.
+
+Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.needsAggregateRefusal`.
+
+The default rule above, kept apart from the former rule so the
+switch selects between two whole functions.
+
+Before a split start, a microphone that advertises 48 kHz is asked
+to run there, best effort: the aggregate path used to do this, and
+without it a device left at a telephony rate by another app would
+be captured narrow-band although it can do better. A refusal is
+ignored and the device is captured at the rate it has.
 
 ## worker-pump
 
