@@ -4,6 +4,15 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
 
 ## Composite input/output microphone (headphone-equipped USB microphone)
 
+> Since 2026-11-29 the aggregate transport no longer exists
+> (`docs/adr/0004-output-routing.md`, section
+> `aggregate-transport-removal`); every microphone takes the split
+> transport. Steps below that name the aggregate path,
+> `NOICAN_AGGREGATE_TRANSPORT`, or the `Aggregate composed` and
+> `Aggregate output routing` log lines can no longer be run and are
+> kept as the record of what was checked; the split-transport steps
+> apply to every microphone.
+
 The private aggregate is composed as `[microphone, virtual output]`
 (the microphone is the clock master and must stay first so that
 aggregate input channel 0 is the microphone, not the loopback's own

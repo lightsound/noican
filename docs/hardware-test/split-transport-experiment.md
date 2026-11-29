@@ -4,21 +4,15 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
 
 ## Split transport on 48 kHz microphones (experiment)
 
-Since 2026-11-29 every convertible microphone takes the split
-transport by default, because the aggregate transport failed in a
-measured long run
-([record](../acceptance/2026-11-29-aggregate-long-run-failure-and-split-control.md)).
-The aggregate transport is still in the code, reachable with
-`NOICAN_AGGREGATE_TRANSPORT=1`. This procedure measures what the split
-transport costs on 48 kHz microphones and how small its cushion can
-be, which is the evidence still missing before the aggregate transport
-is deleted. The criteria for deleting it are an owner decision that
-has not been taken; this procedure produces the numbers and has no
-acceptance checklist yet.
+Every microphone takes the split transport. The aggregate transport
+it replaced failed in measured long runs
+([record](../acceptance/2026-11-29-aggregate-long-run-failure-and-split-control.md))
+and was removed on 2026-11-29. This procedure measures what the
+split transport costs on 48 kHz microphones and how small its
+cushion can be; it has no acceptance checklist yet.
 
-The environment variable `NOICAN_SPLIT_CUSHION_MS` routes every
-microphone to the split transport and sets its output cushion in
-milliseconds (a whole number from 1 to 500; anything else refuses the
+The environment variable `NOICAN_SPLIT_CUSHION_MS` sets the output
+cushion in milliseconds (a whole number from 1 to 500; anything else refuses the
 start with a message naming the variable). Unset, the app uses the
 shipped cushion: 35 ms for a microphone capturing at 48 kHz, 50 ms
 for any other.
@@ -37,9 +31,9 @@ Keep the log stream of
 for every step. On the split transport the underrun counter counts
 every output callback the ring could not fill completely.
 
-1. **Baseline.** Launch with `NOICAN_AGGREGATE_TRANSPORT=1` and
-   without the cushion variable, start a 48 kHz microphone, and
-   confirm the log says `Aggregate output routing`.
+1. **Baseline.** The baseline of the 2026-11-29 run was the
+   aggregate transport (67.4 ms, see the record below); it can no
+   longer be measured. Use the shipped cushion as the baseline.
    Measure the delay from the physical microphone to the virtual
    microphone: record both at once in one process that keeps the
    host time of every buffer, play short pieces of speech through the

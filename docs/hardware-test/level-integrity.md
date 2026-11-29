@@ -4,6 +4,15 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
 
 ## Level integrity
 
+> Since 2026-11-29 the aggregate transport no longer exists
+> (`docs/adr/0004-output-routing.md`, section
+> `aggregate-transport-removal`); every microphone takes the split
+> transport. Steps below that name the aggregate path,
+> `NOICAN_AGGREGATE_TRANSPORT`, or the `Aggregate composed` and
+> `Aggregate output routing` log lines can no longer be run and are
+> kept as the record of what was checked; the split-transport steps
+> apply to every microphone.
+
 What decides how loud consumers hear the virtual microphone, and how to
 tell the pieces apart when "Noican sounds quiet". Established by the
 2026-09-05 hardware investigation (built-in microphone, MV7i, Bluetooth

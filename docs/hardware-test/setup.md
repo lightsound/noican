@@ -4,6 +4,15 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
 
 ## Prerequisites
 
+> Since 2026-11-29 the aggregate transport no longer exists
+> (`docs/adr/0004-output-routing.md`, section
+> `aggregate-transport-removal`); every microphone takes the split
+> transport. Steps below that name the aggregate path,
+> `NOICAN_AGGREGATE_TRANSPORT`, or the `Aggregate composed` and
+> `Aggregate output routing` log lines can no longer be run and are
+> kept as the record of what was checked; the split-transport steps
+> apply to every microphone.
+
 - Apple Silicon Mac running macOS 14.2 or newer.
 - Xcode command-line tools.
 - Rust 1.100.0 with the `aarch64-apple-darwin` target.

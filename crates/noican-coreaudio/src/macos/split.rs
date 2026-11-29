@@ -84,11 +84,7 @@ pub(super) fn start(
     let (monitor, tee) = monitor::monitor_pair(monitor_state);
     let pump = Pump::new(
         shared.pump_links(engine, input_consumer, output_producer, tee, levels),
-        Some(ClockBridge::new(
-            resampler,
-            DriftServo::new(cushion),
-            output_pulses,
-        )),
+        ClockBridge::new(resampler, DriftServo::new(cushion), output_pulses),
     );
     let worker = spawn_pump(pump, &shared, workgroup)?;
 
@@ -103,7 +99,7 @@ pub(super) fn start(
         return Err(error);
     }
     Ok(Runtime {
-        transport: Transport::Split {
+        transport: Transport {
             capture_unit: capture_unit.into_raw() as usize,
             capture_context: capture_context.into_raw() as usize,
             output_unit: output_unit.into_raw() as usize,

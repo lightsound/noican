@@ -61,12 +61,6 @@ void *noican_engine_create(const char *models_directory);
 
 void noican_engine_destroy(void *handle);
 
-int32_t noican_engine_start(void *handle,
-                            uint32_t aggregate_device,
-                            uint32_t virtual_output_first_channel,
-                            uint32_t virtual_output_channel_count,
-                            const char *model_id);
-
 int32_t noican_engine_start_native(void *handle,
                                    uint32_t input_device,
                                    uint32_t output_device,

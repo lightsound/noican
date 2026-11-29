@@ -174,18 +174,16 @@ suffices (the callback never allocates).
 
 Source: `crates/noican-coreaudio/src/pump.rs`, `Pump::step`.
 
-One pass of the inference worker. On the split transport it drains
-native-rate capture samples, converts them to 48 kHz with the
-drift-compensated resampler, and runs the unchanged engine in 10 ms
-blocks; on the aggregate transport the samples already arrive at
-48 kHz and skip the conversion. All state is preallocated; the pass
+One pass of the inference worker. It drains native-rate capture
+samples, converts them to 48 kHz with the drift-compensated
+resampler, and runs the unchanged engine in 10 ms blocks. All state is preallocated; the pass
 never locks (docs/tech-research.md §9).
 
 Source: `crates/noican-coreaudio/src/macos/split.rs`, `capture_input_callback`.
 
 Input callback of the capture AUHAL: renders the microphone's frames
 into the preallocated buffer and pushes them to the capture ring
-([`Capture`], shared with the aggregate render callback).
+([`Capture`]).
 Real-time rules (docs/tech-research.md §9): no allocation, no locks;
 ring overrun drops samples; a render failure returns cleanly and
 flags the fault once it persists (`render-failure-tolerance`).

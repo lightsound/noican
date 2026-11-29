@@ -216,16 +216,30 @@ enum AudioDeviceCatalog {
         return string as String
     }
 
-    static func liveOutputChannelCount(_ device: AudioDeviceID) -> UInt32? {
-        readStreamConfiguration(device, scope: kAudioObjectPropertyScopeOutput)?.channels
-    }
-
-    static func liveInputChannelCount(_ device: AudioDeviceID) -> UInt32? {
-        readStreamConfiguration(device, scope: kAudioObjectPropertyScopeInput)?.channels
-    }
-
-    static func liveOutputStreamCount(_ device: AudioDeviceID) -> UInt32? {
-        readStreamConfiguration(device, scope: kAudioObjectPropertyScopeOutput)?.streams
+    static func ensure48k(_ device: AudioDeviceInfo, role: String) throws {
+        let target = 48_000.0
+        if let rate = nominalSampleRate(device.id),
+            abs(rate - target) < 0.5 {
+            return
+        }
+        guard supportsSampleRate(device.id, target) else {
+            throw CoreAudioControlError(
+                operation: "The \(role) cannot run at 48 kHz",
+                status: kAudioDeviceUnsupportedFormatError
+            )
+        }
+        let status = requestSampleRate(device.id, target)
+        for _ in 0..<40 {
+            if let rate = nominalSampleRate(device.id),
+                abs(rate - target) < 0.5 {
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        throw CoreAudioControlError(
+            operation: "The \(role) did not switch to 48 kHz",
+            status: status == noErr ? kAudioHardwareUnspecifiedError : status
+        )
     }
 
     private static func channelCount(

@@ -33,8 +33,7 @@ final class EngineDiagnostics {
     func sample(
         _ health: NoicanHealth,
         of engine: RustEngine,
-        activeModelID: String,
-        splitTransport: Bool
+        activeModelID: String
     ) {
         if !startupLogged {
             startupLogged = true
@@ -47,8 +46,7 @@ final class EngineDiagnostics {
                 """
             )
             if let routing = engine.routingDescription {
-                let prefix = splitTransport ? "Split output routing" : "Aggregate output routing"
-                Self.log.info("\(prefix, privacy: .public): \(routing, privacy: .public)")
+                Self.log.info("Split output routing: \(routing, privacy: .public)")
             }
         }
         let underruns = health.output_underruns

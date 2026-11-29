@@ -16,18 +16,16 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use noican_core::{ENGINE_SAMPLE_RATE, SwitchingEngine};
-use rtrb::{Consumer, Producer, RingBuffer};
+use noican_core::SwitchingEngine;
+use rtrb::{Consumer, Producer};
 
 use crate::CoreAudioError;
 use crate::callback::{
-    CaptureFeed, MAX_CALLBACK_FRAMES, OutputFeed, RenderFailures, capture_byte_size,
-    render_geometry,
+    CaptureFeed, MAX_CALLBACK_FRAMES, RenderFailures, capture_byte_size, render_geometry,
 };
 use crate::monitor::{MonitorTee, fourcc};
 use crate::observe::{StreamLevels, WorkerBlockStats};
 use crate::pump::{Pump, PumpLinks};
-use crate::routing::{VirtualOutputChannels, render_channel_map};
 
 mod monitor;
 mod split;
@@ -53,7 +51,6 @@ const AUDIO_UNIT_MANUFACTURER_APPLE: u32 = fourcc(*b"appl");
 const AUDIO_FORMAT_LINEAR_PCM: u32 = fourcc(*b"lpcm");
 
 const AUDIO_OUTPUT_UNIT_PROPERTY_CURRENT_DEVICE: u32 = 2_000;
-const AUDIO_OUTPUT_UNIT_PROPERTY_CHANNEL_MAP: u32 = 2_002;
 const AUDIO_OUTPUT_UNIT_PROPERTY_ENABLE_IO: u32 = 2_003;
 const AUDIO_OUTPUT_UNIT_PROPERTY_SET_INPUT_CALLBACK: u32 = 2_005;
 const AUDIO_OUTPUT_UNIT_PROPERTY_OS_WORKGROUP: u32 = 2_015;
@@ -381,11 +378,6 @@ impl Capture {
     }
 }
 
-struct CallbackContext {
-    capture: Capture,
-    output: OutputFeed,
-}
-
 #[derive(Debug, Clone)]
 struct Shared {
     shutdown: Arc<AtomicBool>,
@@ -432,7 +424,6 @@ impl Shared {
             tee,
             levels,
             faulted: Arc::clone(&self.faulted),
-            input_overruns: Arc::clone(&self.input_overruns),
             block_stats: Arc::clone(&self.block_stats),
         }
     }
@@ -451,51 +442,27 @@ fn stop_worker(shared: &Shared, worker: JoinHandle<()>) {
 }
 
 #[derive(Debug)]
-enum Transport {
-    Aggregate {
-        unit: usize,
-        context: usize,
-    },
-    Split {
-        capture_unit: usize,
-        capture_context: usize,
-        output_unit: usize,
-        output_context: usize,
-    },
+struct Transport {
+    capture_unit: usize,
+    capture_context: usize,
+    output_unit: usize,
+    output_context: usize,
 }
 
 impl Transport {
     fn stop_units(&self) {
-        match self {
-            Self::Aggregate { unit, .. } => stop_output_unit(*unit as AudioUnit),
-            Self::Split {
-                capture_unit,
-                output_unit,
-                ..
-            } => {
-                stop_output_unit(*capture_unit as AudioUnit);
-                stop_output_unit(*output_unit as AudioUnit);
-            }
-        }
+        stop_output_unit(self.capture_unit as AudioUnit);
+        stop_output_unit(self.output_unit as AudioUnit);
     }
 
     unsafe fn dispose(&self) {
-        match self {
-            Self::Aggregate { unit, context } => unsafe {
-                dispose_unit(*unit as AudioUnit);
-                drop(Box::from_raw(*context as *mut CallbackContext));
-            },
-            Self::Split {
-                capture_unit,
-                capture_context,
-                output_unit,
-                output_context,
-            } => unsafe {
-                dispose_unit(*capture_unit as AudioUnit);
-                drop(Box::from_raw(*capture_context as *mut Capture));
-                dispose_unit(*output_unit as AudioUnit);
-                drop(Box::from_raw(*output_context as *mut split::OutputContext));
-            },
+        unsafe {
+            dispose_unit(self.capture_unit as AudioUnit);
+            drop(Box::from_raw(self.capture_context as *mut Capture));
+            dispose_unit(self.output_unit as AudioUnit);
+            drop(Box::from_raw(
+                self.output_context as *mut split::OutputContext,
+            ));
         }
     }
 }
@@ -512,69 +479,6 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    /// See docs/adr/0004-aggregate-output-routing.md#aggregate-transport-contract.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CoreAudioError`] when AUHAL setup or worker startup fails,
-    /// including [`CoreAudioError::OutputRouting`] when `virtual_output`
-    /// does not match the output channel count the aggregate reports.
-    /// Every error path releases the AUHAL instance, the callback context,
-    /// and the worker (RAII guards; nothing leaks on failed starts).
-    pub fn start(
-        aggregate_device: u32,
-        virtual_output: VirtualOutputChannels,
-        engine: SwitchingEngine,
-        levels: Arc<StreamLevels>,
-        monitor_state: Arc<AtomicI32>,
-    ) -> Result<Self, CoreAudioError> {
-        let shared = Shared::new()?;
-        let mut unit = AuhalUnit::create()?;
-        let requested_routing = configure_auhal(unit.raw(), aggregate_device, virtual_output)?;
-
-        let (input_producer, input_consumer) = RingBuffer::new(RING_CAPACITY);
-        let (output_producer, output_consumer) = RingBuffer::new(RING_CAPACITY);
-        let context = ContextGuard::new(CallbackContext {
-            capture: Capture::new(unit.raw(), input_producer, ENGINE_SAMPLE_RATE, &shared),
-            output: OutputFeed::new(output_consumer, Arc::clone(&shared.underruns)),
-        });
-        attach_render_callback(
-            unit.raw(),
-            render_callback,
-            context.raw().cast(),
-            "AudioUnitSetProperty(render callback)",
-        )?;
-        unit.initialize()?;
-        let routing = format!(
-            "{requested_routing}, {}",
-            describe_applied_channel_map(unit.raw())
-        );
-
-        let workgroup = audio_workgroup(unit.raw())?;
-        let (monitor, tee) = monitor::monitor_pair(monitor_state);
-        let pump = Pump::new(
-            shared.pump_links(engine, input_consumer, output_producer, tee, levels),
-            None,
-        );
-        let worker = spawn_pump(pump, &shared, workgroup)?;
-
-        if let Err(error) = start_output_unit(unit.raw(), "AudioOutputUnitStart") {
-            stop_worker(&shared, worker);
-            return Err(error);
-        }
-        Ok(Self {
-            transport: Transport::Aggregate {
-                unit: unit.into_raw() as usize,
-                context: context.into_raw() as usize,
-            },
-            shared,
-            worker: Some(worker),
-            running: true,
-            monitor,
-            routing,
-        })
-    }
-
     /// See docs/adr/0003-coreaudio-transport.md#split-transport-contract.
     ///
     /// # Errors
@@ -748,30 +652,6 @@ fn create_auhal() -> Result<AudioUnit, CoreAudioError> {
     Ok(unit)
 }
 
-fn configure_auhal(
-    unit: AudioUnit,
-    device: AudioDeviceId,
-    virtual_output: VirtualOutputChannels,
-) -> Result<String, CoreAudioError> {
-    set_io_enabled(unit, Direction::Capture, true, "enable AUHAL input")?;
-    set_io_enabled(unit, Direction::Render, true, "enable AUHAL output")?;
-    set_current_device(unit, device, "select Aggregate Device")?;
-    set_client_format(
-        unit,
-        Direction::Capture,
-        &pcm_format(1),
-        "set AUHAL capture format",
-    )?;
-    set_client_format(
-        unit,
-        Direction::Render,
-        &pcm_format(virtual_output.count()),
-        "set AUHAL render format",
-    )?;
-    set_max_frames_per_slice(unit, "set AUHAL frame bound")?;
-    set_render_channel_map(unit, virtual_output)
-}
-
 fn set_max_frames_per_slice(
     unit: AudioUnit,
     operation: &'static str,
@@ -880,78 +760,6 @@ fn set_client_format(
         format,
         operation,
     )
-}
-
-fn set_render_channel_map(
-    unit: AudioUnit,
-    virtual_output: VirtualOutputChannels,
-) -> Result<String, CoreAudioError> {
-    let device_channels = device_output_channels(unit, "read aggregate device output format")?;
-    let map = render_channel_map(device_channels, virtual_output)?;
-    let byte_size = channel_map_bytes(map.len())?;
-    check_status(
-        unsafe {
-            AudioUnitSetProperty(
-                unit,
-                AUDIO_OUTPUT_UNIT_PROPERTY_CHANNEL_MAP,
-                AUDIO_UNIT_SCOPE_OUTPUT,
-                OUTPUT_BUS,
-                map.as_ptr().cast(),
-                byte_size,
-            )
-        },
-        "set AUHAL render channel map",
-    )?;
-    Ok(format!(
-        "aggregate output channels {device_channels}, virtual output at channels {}..{}, \
-         channel map requested {map:?}",
-        virtual_output.first(),
-        virtual_output.end()
-    ))
-}
-
-fn describe_applied_channel_map(unit: AudioUnit) -> String {
-    let Ok(device_channels) = device_output_channels(unit, "read aggregate device output format")
-    else {
-        return "channel map read back: device format unreadable".to_owned();
-    };
-    let Ok(len) = usize::try_from(device_channels) else {
-        return "channel map read back: channel count overflow".to_owned();
-    };
-    let Ok(byte_size) = channel_map_bytes(len) else {
-        return "channel map read back: size overflow".to_owned();
-    };
-    let mut applied = vec![0_i32; len];
-    let mut applied_size = byte_size;
-    let status = unsafe {
-        AudioUnitGetProperty(
-            unit,
-            AUDIO_OUTPUT_UNIT_PROPERTY_CHANNEL_MAP,
-            AUDIO_UNIT_SCOPE_OUTPUT,
-            OUTPUT_BUS,
-            applied.as_mut_ptr().cast(),
-            &raw mut applied_size,
-        )
-    };
-    if status != NO_ERR {
-        return format!("channel map read back after initialize: unreadable (OSStatus {status})");
-    }
-    let applied_len = usize::try_from(applied_size)
-        .unwrap_or(0)
-        .saturating_div(size_of::<i32>())
-        .min(applied.len());
-    format!(
-        "channel map read back after initialize {:?} (device output channels then \
-         {device_channels})",
-        &applied[..applied_len]
-    )
-}
-
-fn channel_map_bytes(entries: usize) -> Result<u32, CoreAudioError> {
-    entries
-        .checked_mul(size_of::<i32>())
-        .and_then(|bytes| u32::try_from(bytes).ok())
-        .ok_or_else(|| CoreAudioError::OutputRouting("channel map size overflow".to_owned()))
 }
 
 fn device_output_channels(unit: AudioUnit, operation: &'static str) -> Result<u32, CoreAudioError> {
@@ -1241,34 +1049,6 @@ unsafe fn render_samples<'a>(
     let samples =
         unsafe { std::slice::from_raw_parts_mut(buffer.data.cast::<f32>(), geometry.samples()) };
     Some((samples, geometry.channels))
-}
-
-unsafe extern "C" fn render_callback(
-    context: *mut c_void,
-    action_flags: *mut AudioUnitRenderActionFlags,
-    timestamp: *const c_void,
-    _bus: u32,
-    frame_count: u32,
-    data: *mut AudioBufferList,
-) -> OSStatus {
-    if context.is_null() || data.is_null() {
-        return PARAM_ERR;
-    }
-    let context = unsafe { &mut *context.cast::<CallbackContext>() };
-    let Some((samples, channels)) = (unsafe { render_samples(data, frame_count) }) else {
-        context.capture.faulted.store(true, Ordering::Release);
-        return PARAM_ERR;
-    };
-    if let Err(status) = unsafe {
-        context
-            .capture
-            .capture(action_flags, timestamp, frame_count)
-    } {
-        samples.fill(0.0);
-        return status;
-    }
-    context.output.render(samples, channels);
-    NO_ERR
 }
 
 const fn check_status(status: OSStatus, operation: &'static str) -> Result<(), CoreAudioError> {

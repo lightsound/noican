@@ -12,7 +12,7 @@ app build with `swift -warnings-as-errors`, and an ad-hoc build of the
 Noican driver (compile check only — coreaudiod will not load an ad-hoc
 signature; see docs/driver.md).
 
-Physical microphone capture, TCC prompts, aggregate clock behavior,
+Physical microphone capture, TCC prompts, clock drift between the two devices,
 BlackHole routing, audible switching, 16 kHz-model audio quality, and
 long-session stability require Apple hardware. So do the Phase 2
 controls: login-item registration (`SMAppService` depends on the app's

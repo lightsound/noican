@@ -11,14 +11,14 @@ checked by `scripts/adr-links.py`.
 
 Source: `macos/NoicanState/Sources/NoicanState/AppEffect.swift`, `AppEffect.stopEngine`.
 
-Tear the transport down (engine stop + aggregate destroy).
+Tear the transport down (engine stop).
 Synchronous and idempotent; has no completion event.
 
 Source: `macos/NoicanState/Sources/NoicanState/AppEffect.swift`, `AppEffect.startEngine`.
 
-Build the private aggregate around the attempt's microphone and
-start the engine (asynchronous: aggregate creation polls the
-device until alive and the engine start may download weights).
+Start the engine on the attempt's microphone (asynchronous: the
+switch to 48 kHz polls the device and the engine start may download
+weights).
 Completes with `AppEvent.startCompleted`.
 
 Source: `macos/NoicanState/Sources/NoicanState/AppEffect.swift`, `AppEffect.setMonitor`.
@@ -411,10 +411,10 @@ to it); the annotation gap is bridged here.
 
 Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.startEngine`.
 
-Detached: aggregate creation polls the device until it is alive
-(up to ~1.5 s) and engine start may download weights — neither
-may block the main actor. The busy machine state keeps this the
-only operation touching `aggregate`/`engine` until it finishes.
+Detached: the switch to 48 kHz polls the device (up to 2 s) and
+engine start may download weights — neither may block the main
+actor. The busy machine state keeps this the only operation
+touching `engine` until it finishes.
 
 Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.switchModel`.
 
@@ -666,7 +666,7 @@ The runtime shell around the pure state machine in the `NoicanState`
 package: it samples the environment (Core Audio device lists,
 pre-flight checks, engine health), feeds everything into
 `AppReducer.reduce` as events, performs the effects the reducer
-requests against the aggregate and the Rust engine, and publishes the
+requests against the Rust engine, and publishes the
 resulting `AppModel` for SwiftUI. All transition *decisions* live in
 the reducer; nothing here changes `model` except `dispatch(_:)`.
 
@@ -816,8 +816,8 @@ the fallback start carries no further revert target.
 Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.finishStart`.
 
 Completion entry point for start effects: records the capture
-rate the split transport was built around (nil on the aggregate
-path or on failure) as the baseline for the nominal-rate
+rate the split transport was built around (nil on failure) as the
+baseline for the nominal-rate
 listener, then dispatches the outcome and reads the virtual
 output's level controls once right away (the health poll's first
 tick is a second out).
@@ -890,8 +890,7 @@ the last one) and records the call.
 Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.startEngine`.
 
 The virtual output feeds consumers and must stay at
-48 kHz; the aggregate path switches it inside
-`create`, the split path must do it explicitly.
+48 kHz; the start effect switches it explicitly.
 
 ## virtual-output-level-checking
 
@@ -925,8 +924,7 @@ health poll (ahead of its busy guard, since this is a device
 property read, not an engine call); the reducer accepts it only
 while a transport is up, so a reading while Off is dropped before
 it can churn the model. The device read is the Noican virtual
-output itself (the same pick the aggregate is composed around),
-never the private aggregate.
+output itself.
 
 ## virtual-output-level-detection
 

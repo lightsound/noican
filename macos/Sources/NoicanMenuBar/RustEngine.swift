@@ -39,16 +39,6 @@ final class RustEngine: @unchecked Sendable {
         noican_engine_destroy(handle)
     }
 
-    func start(_ aggregate: AggregateComposition, model: String) throws {
-        let layout = aggregate.virtualOutputChannels
-        let result = model.withCString { id in
-            noican_engine_start(
-                handle, aggregate.deviceID, layout.firstChannel, layout.channelCount, id
-            )
-        }
-        try requireSuccess(result)
-    }
-
     func startNative(
         inputDevice: AudioObjectID,
         virtualOutput: AudioObjectID,

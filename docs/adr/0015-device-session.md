@@ -180,8 +180,7 @@ start settles (`activeCaptureRate` is the split path's marker)
 and kept through busy monitor/model transitions — the transport
 stays up during those, so keying on `liveSession` would drop the
 listener for the length of every Preview toggle. Removed the
-moment the transport is gone. The 48 kHz aggregate path never
-registers one, so its behavior is unchanged. Bluetooth headsets
+moment the transport is gone. Bluetooth headsets
 renegotiate profiles (A2DP ↔ HFP), and the split transport
 captures at the rate fixed at start time, so a live change must
 rebuild the transport.
@@ -260,23 +259,6 @@ Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.registerDeviceLi
 A failed registration would leave topology changes silently
 unnoticed — log the status instead of discarding it.
 
-## live-channel-count-read
-
-Source: `macos/Sources/NoicanMenuBar/CoreAudioDevices.swift`, `AudioDeviceCatalog.liveOutputChannelCount`.
-
-Live output channel count of a device, or nil when its stream
-configuration is unreadable. Read at aggregate-composition time
-rather than taken from the device snapshot: the count can depend
-on the sample rate (ADAT/S-MUX interfaces carry 8 channels at
-48 kHz, 4 at 96 kHz, 2 at 192 kHz), and the snapshot predates the
-switch to 48 kHz that composition performs first.
-
-Source: `macos/Sources/NoicanMenuBar/CoreAudioDevices.swift`, `AudioDeviceCatalog.liveOutputStreamCount`.
-
-Number of output streams a device exposes, or nil when unreadable.
-An aggregate carries one stream per subdevice output; logged at
-start so the AUHAL-reported channel count can be held against it.
-
 ## microphone-list-always-visible
 
 Source: `macos/Sources/NoicanMenuBar/MenuView.swift`, `MenuView.microphoneList`.
@@ -328,8 +310,7 @@ engine and the selection are untouched).
 
 Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.activeCaptureRate`.
 
-Rate the running transport captures at when the native-capture
-(split) path is active, or nil on the 48 kHz aggregate path.
+Rate the running transport captures at, or nil while none runs.
 Recorded by the start effect and used as the baseline the
 nominal-rate listener compares against.
 Internal for `ListenerObservation.swift` (the nominal-rate
@@ -429,11 +410,14 @@ Non-macOS placeholder that keeps workspace checks portable.
 
 Decided 2026-11-27; recorded here because code comments are banned.
 
-The app's private aggregate device takes its UID from
-`com.lightsound.noican-aggregate.`, outside the driver's
-`com.lightsound.noican.` namespace, and
 `AudioDeviceCatalog.virtualOutput(in:)` skips aggregate devices.
-The aggregate used to be named
+The app no longer creates one (the aggregate transport was removed
+on 2026-11-29, `docs/adr/0004-output-routing.md`, section
+`aggregate-transport-removal`); the rule stays because a user's own
+aggregate may contain the virtual output. While the app had a
+private aggregate, it took its UID from
+`com.lightsound.noican-aggregate.`, outside the driver's
+`com.lightsound.noican.` namespace. Before that it was named
 `com.lightsound.noican.aggregate.<UUID>`. It is listed among the
 creating process's devices and has output channels, so it matched
 the driver's prefix, and while the engine ran on the aggregate
