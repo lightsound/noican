@@ -40,8 +40,11 @@ every output callback the ring could not fill completely.
    without the cushion variable, start a 48 kHz microphone, and
    confirm the log says `Aggregate output routing`.
    Measure the delay from the physical microphone to the virtual
-   microphone (record a sharp click on both at once and compare the
-   two tracks).
+   microphone: record both at once in one process that keeps the
+   host time of every buffer, play short pieces of speech through the
+   speaker, and locate each piece in both tracks by cross-correlation.
+   A click does not work as the marker: the default model removes it
+   (below 1% of the input in the 2026-11-29 run).
 2. **Routing line.** Quit, relaunch with the variable at 50, start the
    same microphone. The log must say `Split output routing` and end
    with `cushion 2400 samples, capture buffer N frames, render buffer

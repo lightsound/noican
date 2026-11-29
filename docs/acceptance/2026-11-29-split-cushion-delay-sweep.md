@@ -96,8 +96,11 @@ Delay in milliseconds, median (minimum to maximum).
   its CPU figure covers 45 seconds; the CPU columns are not
   comparable between the transports.
 - The delay includes the denoiser, so the absolute values hold for
-  `dfn3` only; the difference between transports does not depend on
-  the model.
+  `dfn3` only. The difference between the transports was measured
+  with `dfn3` too: the same model cancels its algorithmic delay, but
+  the worker writes to the output ring after inference, so another
+  model's processing time may interact with the buffering. Not
+  measured.
 
 ## Evidence
 
