@@ -4,33 +4,21 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
 
 ## Output-underrun diagnostics (real-time budget)
 
-> Since 2026-11-29 the aggregate transport no longer exists
-> (`docs/adr/0004-output-routing.md`, section
-> `aggregate-transport-removal`); every microphone takes the split
-> transport. Steps below that name the aggregate path,
-> `NOICAN_AGGREGATE_TRANSPORT`, or the `Aggregate composed` and
-> `Aggregate output routing` log lines can no longer be run and are
-> kept as the record of what was checked; the split-transport steps
-> apply to every microphone.
-
 A worker that misses its 10 ms block budget drains the output ring;
 the virtual-microphone callback then zero-fills — audible as dropouts
 and a lower average level in recordings — while Preview masks it
 behind the monitor ring's re-priming cushion. The engine counts these
-events on both transports: on the aggregate transport, output
-callbacks that were fully starved —
-zero real samples available for an entire I/O period (the start-up
-ramp and benign partial shortfalls from 480-sample block quantization
-are excluded by design); on the split transport, since 2026-11-28,
-every callback the primed ring could not fill completely — and the
-worker's per-block processing
+events — since 2026-11-28, every output callback the primed ring
+could not fill completely — and the worker's per-block processing
 times (total blocks / blocks over 10 ms / maximum). Counters reset on
 engine start and on every model switch, so readings are attributable
 to the active model. The dated records
 ([2026-09-02](../acceptance/2026-09-02-underrun-baseline.md),
 [2026-09-04](../acceptance/2026-09-04-underrun-reverify.md)) measured
 DPDFNet2 and DeepFilterNet3 (the default) at zero underruns in both
-runs, and DPDFNet8 with a one-shot burst in the first run. This
+runs, and DPDFNet8 with a one-shot burst in the first run (both on
+the aggregate transport, removed on 2026-11-29, whose counter only saw
+fully starved callbacks). This
 procedure re-checks them on each build.
 
 The counters surface in the unified log — no popover UI by design
@@ -58,11 +46,8 @@ exactly that failure mode before the worker was promoted: chronic
 one-shot 40 ms stalls even on light models).
 
 1. Select On with a 48 kHz microphone and record from the virtual
-   device throughout. Since 2026-11-29 this is the split transport;
-   the routing line names the transport (`Split output routing` or
-   `Aggregate output routing`), so record which one ran. For a run on
-   the aggregate transport, launch with `NOICAN_AGGREGATE_TRANSPORT=1`
-   and `NOICAN_SPLIT_CUSHION_MS` unset. Confirm the transport line reads
+   device throughout, with `NOICAN_SPLIT_CUSHION_MS` unset. Record the
+   `Split output routing` line. Confirm the transport line reads
    `worker realtime scheduling true` and
    `Rosetta-translated process false`.
 2. For each of `DPDFNet2 48k HR` and `DeepFilterNet3 48k` (controls:
@@ -82,16 +67,15 @@ one-shot 40 ms stalls even on light models).
 5. Cross-check audibly: models that logged underruns must be the same
    ones whose recordings stutter; the recording of a model with zero
    underruns must be free of dropouts.
-6. Repeat step 2 for one suspect on the aggregate transport (launch
-   with `NOICAN_AGGREGATE_TRANSPORT=1`) and for one suspect through a
-   native-rate microphone (Bluetooth or 44.1 kHz, split transport), to
-   confirm the counter works on both, and check the routing line. Do
-   not compare split counts against aggregate counts numerically: the
-   split ring is primed with a ~50 ms cushion the drift servo then
-   maintains, so a single split underrun means the worker fell behind
-   by the whole cushion — a far more severe event than one aggregate
-   underrun, which only needs the shallow block-phase reservoir to run
-   dry.
+6. Repeat step 2 for one suspect through a native-rate microphone
+   (Bluetooth or 44.1 kHz), to confirm the counter works at a
+   resampled capture rate too. Do not compare counts against the
+   aggregate-transport figures in the dated records numerically: the
+   ring is primed with a cushion (35 or 50 ms) the drift servo then
+   maintains, so a single underrun means the worker fell behind by the
+   whole cushion — a far more severe event than one underrun on the
+   removed transport, which only needed a shallow block-phase reservoir
+   to run dry.
 
 ## Acceptance checklist (output-underrun diagnostics)
 
@@ -102,18 +86,14 @@ when:
    `worker realtime scheduling true` and
    `Rosetta-translated process false`.
 1. **Controls clean**: DPDFNet2 and DeepFilterNet3 (the default) log
-   zero underruns over 60+ seconds of continuous speech on the
-   default transport (the split transport since 2026-11-29; the
-   routing line recorded with the result says which one ran).
+   zero underruns over 60+ seconds of continuous speech with a 48 kHz
+   microphone.
 2. **Counts recorded**: DPDFNet8 and every other suspect have their
    underrun and block-time numbers recorded verbatim in the result
    record.
 3. **Counts match ears**: models that log underruns are exactly the
    models whose virtual-microphone recordings stutter.
-4. **Both transports covered**: at least one model's counters were
-   exercised through a native-rate (Bluetooth or 44.1 kHz) microphone,
-   and at least one on the aggregate transport
-   (`NOICAN_AGGREGATE_TRANSPORT=1`) for as long as that transport is
-   in the code.
+4. **Native rate covered**: at least one model's counters were
+   exercised through a native-rate (Bluetooth or 44.1 kHz) microphone.
 5. **No regression**: recordings, meters, preview, and model switching
    behave exactly as before on models with zero underruns.

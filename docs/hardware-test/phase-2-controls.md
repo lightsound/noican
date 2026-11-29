@@ -17,8 +17,8 @@ is re-read at launch.
    strength (e.g. 60%). Quit and relaunch the app.
 2. The microphone checkmark, the Model picker, and the strength slider
    must show the persisted values; the mode must be **Off** and no
-   microphone capture may start (no TCC prompt, no aggregate device in
-   Audio MIDI Setup, no level movement).
+   microphone capture may start (no TCC prompt, no
+   microphone-in-use indicator, no level movement).
 3. Select On: the engine must start with exactly the restored
    microphone, model, and strength.
 4. Unplug the USB microphone, relaunch, and confirm the selection falls
@@ -92,7 +92,7 @@ procedures above; the build passes when:
    restore from `UserDefaults`; a temporarily unplugged microphone does
    not lose its stored preference.
 2. **Always launches Off**: no mode restoration, no TCC prompt, no
-   capture, and no aggregate device at launch — in every persistence
+   capture, and no microphone-in-use indicator at launch — in every persistence
    scenario, including launch-at-login starts.
 3. **Login item registers honestly**: the toggle shows the re-read
    `SMAppService` status; a failed registration snaps the toggle back
