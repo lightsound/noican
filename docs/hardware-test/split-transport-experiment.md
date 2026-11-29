@@ -4,18 +4,23 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
 
 ## Split transport on 48 kHz microphones (experiment)
 
-48 kHz-capable microphones take the aggregate transport. This
-procedure measures what it would cost to run them on the split
-transport instead, which is the evidence needed before the aggregate
-transport can be retired. The criteria for retiring it are an owner
-decision that has not been taken; this procedure produces the numbers
-and has no acceptance checklist yet.
+Since 2026-11-29 every convertible microphone takes the split
+transport by default, because the aggregate transport failed in a
+measured long run
+([record](../acceptance/2026-11-29-aggregate-long-run-failure-and-split-control.md)).
+The aggregate transport is still in the code, reachable with
+`NOICAN_AGGREGATE_TRANSPORT=1`. This procedure measures what the split
+transport costs on 48 kHz microphones and how small its cushion can
+be, which is the evidence still missing before the aggregate transport
+is deleted. The criteria for deleting it are an owner decision that
+has not been taken; this procedure produces the numbers and has no
+acceptance checklist yet.
 
 The environment variable `NOICAN_SPLIT_CUSHION_MS` routes every
 microphone to the split transport and sets its output cushion in
 milliseconds (a whole number from 1 to 500; anything else refuses the
-start with a message naming the variable). Unset, the app behaves as
-shipped.
+start with a message naming the variable). Unset, the app uses the
+shipped cushion of 50 ms.
 
 ```bash
 open --env NOICAN_SPLIT_CUSHION_MS=50 dist/Noican.app
@@ -31,8 +36,9 @@ Keep the log stream of
 for every step. On the split transport the underrun counter counts
 every output callback the ring could not fill completely.
 
-1. **Baseline.** Launch without the variable, start a 48 kHz
-   microphone, and confirm the log says `Aggregate output routing`.
+1. **Baseline.** Launch with `NOICAN_AGGREGATE_TRANSPORT=1` and
+   without the cushion variable, start a 48 kHz microphone, and
+   confirm the log says `Aggregate output routing`.
    Measure the delay from the physical microphone to the virtual
    microphone (record a sharp click on both at once and compare the
    two tracks).

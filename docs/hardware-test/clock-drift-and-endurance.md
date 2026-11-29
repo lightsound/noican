@@ -37,3 +37,15 @@ meeting; "Aggregate Device remains alive" is not covered because the
 path is unconfirmed, and the click/block, timing-error and memory
 criteria, steps 3–4, and step 6 are not covered. A measured two-hour
 run is still outstanding.
+
+Measured on 2026-11-28 and 2026-11-29
+([record](../acceptance/2026-11-29-aggregate-long-run-failure-and-split-control.md)),
+with a recording of the virtual microphone instead of a reference
+tone and for 50 and 75 minutes instead of two hours: the aggregate
+transport **fails** "no periodic click, duplicate block, or dropped
+block" on the built-in microphone (half of every 512 frames zero from
+about 37 minutes, silence from about an hour) while "no engine fault"
+and "Aggregate Device remains alive" pass, which is the problem: the
+app does not notice. The split transport showed no such pattern in 75
+minutes and is the default since. A two-hour run of the split
+transport with the full procedure is still outstanding.
