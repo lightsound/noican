@@ -78,3 +78,9 @@ simulator predicts for comparison (ideal scheduling, ±300 ppm): the
 smallest gap-free cushion is 35 ms for 48 kHz at 512-frame buffers,
 25 ms at 256 frames and 20 ms at 128 frames; the aggregate transport
 settles at about 9 ms of buffered output.
+
+Steps 1 to 3 were run on 2026-11-29 on the built-in microphone
+([record](../acceptance/2026-11-29-split-cushion-delay-sweep.md)): the
+shipped cushion costs about 41 ms against the aggregate transport,
+and no cushion down to 20 ms underran in ten minutes. Steps 4 to 6
+are outstanding.
