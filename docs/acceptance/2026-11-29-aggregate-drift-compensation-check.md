@@ -69,8 +69,8 @@ before the audio unit started.
   0 after creation.
 - Setting the property to 1 after creation and before the audio unit
   started did not hold the delay on this Mac: it kept growing at the
-  uncompensated rate, about 690 frames an hour at the measured clock
-  difference.
+  uncompensated rate, about 640 frames an hour in that run (about
+  690 in the run as built).
 - Compensation enabled from creation on was not tested (see Limits),
   so this record does not rule it out; it rules out the property
   write above as a fix.
