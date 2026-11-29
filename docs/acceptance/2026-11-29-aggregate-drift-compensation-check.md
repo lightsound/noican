@@ -67,11 +67,13 @@ before the audio unit started.
 - The `kAudioSubDeviceDriftCompensationKey` entry in the creation
   dictionary does not take effect on this system: the property reads
   0 after creation.
-- Enabling the property after creation does not hold the delay
-  either. The slip is about 690 frames an hour at the measured clock
+- Setting the property to 1 after creation and before the audio unit
+  started did not hold the delay on this Mac: it kept growing at the
+  uncompensated rate, about 690 frames an hour at the measured clock
   difference.
-- Turning drift compensation on is therefore not a fix for the
-  aggregate transport.
+- Compensation enabled from creation on was not tested (see Limits),
+  so this record does not rule it out; it rules out the property
+  write above as a fix.
 
 ## Limits
 
