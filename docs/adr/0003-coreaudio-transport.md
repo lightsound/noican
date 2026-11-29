@@ -343,23 +343,31 @@ This is an experiment switch for hardware sweeps, not a setting.
 
 Source: `crates/noican-coreaudio/src/cushion.rs`, `SHIPPED_SAMPLES`.
 
-The cushion a split start uses when the variable is unset and the
-microphone does not capture at 48 kHz: 50 ms, chosen for Bluetooth
+The cushion a split start uses when the variable is unset, unless
+the rule of `shipped` below picks the smaller one: 50 ms, chosen for Bluetooth
 burst jitter and accepted on hardware. It is added latency of the
 split path only.
 
 Source: `crates/noican-coreaudio/src/cushion.rs`, `shipped`.
 
-The cushion follows the capture rate because the evidence does. A
-microphone capturing at 48 kHz gets `ENGINE_RATE_SAMPLES`, 35 ms:
-on the built-in microphone with 512-frame buffers every cushion
+The cushion follows the measured configuration because the
+evidence does. A microphone capturing at 48 kHz whose capture and
+render buffers are both read as at most `MEASURED_FRAMES` (512)
+gets `ENGINE_RATE_SAMPLES`, 35 ms: on the built-in microphone with
+512-frame buffers every cushion
 from 50 ms down to 20 ms ran ten minutes without an underrun, and
 35 ms is the smallest gap-free cushion of the simulator for that
 case (1,680 samples), which leaves the measured 20 ms as margin
 rather than as the setting. It delivers the microphone about 11 to
 17 ms earlier than 50 ms did. Every other rate keeps 50 ms: no
 smaller cushion was measured there, and the simulator asks for more
-than 35 ms at 16 kHz and 24 kHz with 512-frame callbacks. The
+than 35 ms at 16 kHz and 24 kHz with 512-frame callbacks. A larger
+or unreadable buffer keeps 50 ms as well: a capture callback of
+2,048 frames outlasts a 35 ms cushion by itself, and nothing above
+512 frames was measured (whether 50 ms is enough there is a
+separate, open question that this rule leaves as it was). The
+buffer sizes are only known once both
+units are bound, so the ring is primed after that. The
 measurements are in
 `docs/acceptance/2026-11-29-split-cushion-delay-sweep.md`.
 

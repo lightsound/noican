@@ -43,15 +43,11 @@ pub(super) fn start(
         .map_err(|error| CoreAudioError::Worker(error.to_string()))?;
     let requested = std::env::var_os(cushion::VARIABLE);
     let requested = requested.as_deref().map(std::ffi::OsStr::to_string_lossy);
-    let cushion =
-        cushion::requested(requested.as_deref(), capture_rate).map_err(CoreAudioError::Worker)?;
+    let requested = cushion::requested(requested.as_deref()).map_err(CoreAudioError::Worker)?;
     let shared = Shared::new()?;
 
     let (input_producer, input_consumer) = RingBuffer::new(RING_CAPACITY);
     let (mut output_producer, output_consumer) = RingBuffer::new(RING_CAPACITY);
-    for _ in 0..cushion {
-        let _ignored = output_producer.push(0.0);
-    }
 
     let mut capture_unit = AuhalUnit::create()?;
     configure_capture_auhal(capture_unit.raw(), input_device, capture_rate)?;
@@ -71,14 +67,16 @@ pub(super) fn start(
         OutputFeed::primed_ring(output_consumer, Arc::clone(&shared.underruns)),
         &output_pulses,
     )?;
+    let capture_frames = buffer_frames(capture_unit.raw());
+    let render_frames = buffer_frames(output_unit.raw());
+    let cushion =
+        requested.unwrap_or_else(|| cushion::shipped(capture_rate, capture_frames, render_frames));
+    for _ in 0..cushion {
+        let _ignored = output_producer.push(0.0);
+    }
     let routing = format!(
         "{routing}, {}",
-        cushion::describe(
-            cushion,
-            capture_rate,
-            buffer_frames(capture_unit.raw()),
-            buffer_frames(output_unit.raw()),
-        )
+        cushion::describe(cushion, capture_rate, capture_frames, render_frames)
     );
 
     let (monitor, tee) = monitor::monitor_pair(monitor_state);

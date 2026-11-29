@@ -90,8 +90,8 @@ Source: `crates/noican-coreaudio/src/cushion.rs`, `SHIPPED_SAMPLES`.
 
 Silence pushed into the output ring before the units start: the
 initial cushion absorbing Bluetooth burst jitter, and the drift
-servo's occupancy target (35 ms for a 48 kHz microphone and 50 ms
-for any other, unless the experiment variable of
+servo's occupancy target (35 ms for a 48 kHz microphone with
+buffers of at most 512 frames and 50 ms for any other, unless the experiment variable of
 `split-cushion-experiment` says otherwise). This is
 added latency.
 

@@ -14,8 +14,8 @@ cushion can be; it has no acceptance checklist yet.
 The environment variable `NOICAN_SPLIT_CUSHION_MS` sets the output
 cushion in milliseconds (a whole number from 1 to 500; anything else refuses the
 start with a message naming the variable). Unset, the app uses the
-shipped cushion: 35 ms for a microphone capturing at 48 kHz, 50 ms
-for any other.
+shipped cushion: 35 ms for a microphone capturing at 48 kHz with
+device buffers of at most 512 frames, 50 ms for any other.
 
 ```bash
 open --env NOICAN_SPLIT_CUSHION_MS=50 dist/Noican.app
