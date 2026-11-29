@@ -84,11 +84,13 @@ installed, then the [composite](composite-microphone.md) and
 
 1. **Shape**: Audio MIDI Setup lists Noican Microphone as a one-channel
    48 kHz device, `CFBundleShortVersionString` reads `0.2.0`, and the
-   engine's `Aggregate composed` line reports the virtual output with
-   `out 1`.
-2. **Aggregate maps**: `Aggregate output routing` reads `channel map
-   requested [0], … read back after initialize [0]` on the built-in
-   microphone and `[-1, -1, 0]` / `[-1, -1, 0]` on the MV7i.
+   engine's `Split output routing` line reports `virtual output
+   channels 1`.
+2. **Aggregate maps** (historical; cannot be scored since the
+   aggregate transport was removed on 2026-11-29, skip it):
+   `Aggregate output routing` read `channel map requested [0], …
+   read back after initialize [0]` on the built-in microphone and
+   `[-1, -1, 0]` / `[-1, -1, 0]` on the MV7i.
 3. **Mono recordings, level unchanged**: QuickTime recordings from the
    Noican virtual microphone read `channels: 1` (or two identical
    channels, recorded as a QuickTime behaviour) on the built-in
