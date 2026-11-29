@@ -43,7 +43,8 @@ pub(super) fn start(
         .map_err(|error| CoreAudioError::Worker(error.to_string()))?;
     let requested = std::env::var_os(cushion::VARIABLE);
     let requested = requested.as_deref().map(std::ffi::OsStr::to_string_lossy);
-    let cushion = cushion::requested(requested.as_deref()).map_err(CoreAudioError::Worker)?;
+    let cushion =
+        cushion::requested(requested.as_deref(), capture_rate).map_err(CoreAudioError::Worker)?;
     let shared = Shared::new()?;
 
     let (input_producer, input_consumer) = RingBuffer::new(RING_CAPACITY);

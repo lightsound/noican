@@ -8,13 +8,23 @@ pub(crate) const VARIABLE: &str = "NOICAN_SPLIT_CUSHION_MS";
 
 pub(crate) const SHIPPED_SAMPLES: usize = 2_400;
 
+pub(crate) const ENGINE_RATE_SAMPLES: usize = 1_680;
+
 const ENGINE_RATE: usize = 48_000;
 
 const MILLISECONDS: RangeInclusive<usize> = 1..=500;
 
-pub(crate) fn requested(value: Option<&str>) -> Result<usize, String> {
+pub(crate) fn shipped(capture_rate: u32) -> usize {
+    if usize::try_from(capture_rate) == Ok(ENGINE_RATE) {
+        ENGINE_RATE_SAMPLES
+    } else {
+        SHIPPED_SAMPLES
+    }
+}
+
+pub(crate) fn requested(value: Option<&str>, capture_rate: u32) -> Result<usize, String> {
     let Some(value) = value else {
-        return Ok(SHIPPED_SAMPLES);
+        return Ok(shipped(capture_rate));
     };
     value
         .trim()
@@ -74,21 +84,24 @@ mod tests {
 
     #[test]
     fn an_unset_variable_keeps_the_shipped_cushion() {
-        assert_eq!(requested(None), Ok(SHIPPED_SAMPLES));
+        assert_eq!(requested(None, 48_000), Ok(ENGINE_RATE_SAMPLES));
+        for rate in [16_000, 24_000, 44_100, 96_000] {
+            assert_eq!(requested(None, rate), Ok(SHIPPED_SAMPLES), "{rate}");
+        }
     }
 
     #[test]
     fn a_millisecond_count_becomes_engine_samples() {
-        assert_eq!(requested(Some("35")), Ok(1_680));
-        assert_eq!(requested(Some(" 50 ")), Ok(SHIPPED_SAMPLES));
-        assert_eq!(requested(Some("1")), Ok(48));
-        assert_eq!(requested(Some("500")), Ok(24_000));
+        assert_eq!(requested(Some("35"), 16_000), Ok(1_680));
+        assert_eq!(requested(Some(" 50 "), 48_000), Ok(SHIPPED_SAMPLES));
+        assert_eq!(requested(Some("1"), 48_000), Ok(48));
+        assert_eq!(requested(Some("500"), 48_000), Ok(24_000));
     }
 
     #[test]
     fn anything_else_is_refused_by_name() {
         for value in ["", "0", "501", "-5", "35.5", "35ms", "on"] {
-            let error = requested(Some(value)).expect_err(value);
+            let error = requested(Some(value), 48_000).expect_err(value);
             assert!(error.contains(VARIABLE), "{error}");
             assert!(error.contains(&format!("{value:?}")), "{error}");
         }

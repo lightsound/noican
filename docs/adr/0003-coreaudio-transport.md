@@ -452,9 +452,25 @@ is refused there.
 
 Source: `crates/noican-coreaudio/src/cushion.rs`, `SHIPPED_SAMPLES`.
 
-The cushion every split start uses when the variable is unset:
-50 ms, chosen for Bluetooth burst jitter and accepted on hardware.
-It is added latency of the split path only.
+The cushion a split start uses when the variable is unset and the
+microphone does not capture at 48 kHz: 50 ms, chosen for Bluetooth
+burst jitter and accepted on hardware. It is added latency of the
+split path only.
+
+Source: `crates/noican-coreaudio/src/cushion.rs`, `shipped`.
+
+The cushion follows the capture rate because the evidence does. A
+microphone capturing at 48 kHz gets `ENGINE_RATE_SAMPLES`, 35 ms:
+on the built-in microphone with 512-frame buffers every cushion
+from 50 ms down to 20 ms ran ten minutes without an underrun, and
+35 ms is the smallest gap-free cushion of the simulator for that
+case (1,680 samples), which leaves the measured 20 ms as margin
+rather than as the setting. It delivers the microphone about 11 to
+17 ms earlier than 50 ms did. Every other rate keeps 50 ms: no
+smaller cushion was measured there, and the simulator asks for more
+than 35 ms at 16 kHz and 24 kHz with 512-frame callbacks. The
+measurements are in
+`docs/acceptance/2026-11-29-split-cushion-delay-sweep.md`.
 
 Source: `crates/noican-coreaudio/src/cushion.rs`, `phase_estimate`.
 
@@ -662,7 +678,7 @@ to start when it reports none. No Aggregate Device is involved: the
 microphone is captured natively and resampled to 48 kHz inside the
 transport by the exact rational ratio, with clock drift between the
 two devices compensated by a ring-occupancy servo.
-The split path adds a 50 ms output cushion; the aggregate path
+The split path adds an output cushion (`split-cushion-experiment`); the aggregate path
 ([`noican_engine_start`]) is unchanged.
 
 Missing model weights are downloaded first (on this control thread,

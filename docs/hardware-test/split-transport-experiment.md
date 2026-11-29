@@ -20,7 +20,8 @@ The environment variable `NOICAN_SPLIT_CUSHION_MS` routes every
 microphone to the split transport and sets its output cushion in
 milliseconds (a whole number from 1 to 500; anything else refuses the
 start with a message naming the variable). Unset, the app uses the
-shipped cushion of 50 ms.
+shipped cushion: 35 ms for a microphone capturing at 48 kHz, 50 ms
+for any other.
 
 ```bash
 open --env NOICAN_SPLIT_CUSHION_MS=50 dist/Noican.app
@@ -84,6 +85,7 @@ settles at about 9 ms of buffered output.
 
 Steps 1 to 3 were run on 2026-11-29 on the built-in microphone
 ([record](../acceptance/2026-11-29-split-cushion-delay-sweep.md)): the
-shipped cushion costs about 41 ms against the aggregate transport,
-and no cushion down to 20 ms underran in ten minutes. Steps 4 to 6
-are outstanding.
+cushion of 50 ms shipped then costs about 41 ms against the
+aggregate transport, and no cushion down to 20 ms underran in ten
+minutes. A microphone capturing at 48 kHz has shipped with 35 ms
+since. Steps 4 to 6 are outstanding.
