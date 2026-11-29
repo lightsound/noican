@@ -40,8 +40,11 @@ every output callback the ring could not fill completely.
    without the cushion variable, start a 48 kHz microphone, and
    confirm the log says `Aggregate output routing`.
    Measure the delay from the physical microphone to the virtual
-   microphone (record a sharp click on both at once and compare the
-   two tracks).
+   microphone: record both at once in one process that keeps the
+   host time of every buffer, play short pieces of speech through the
+   speaker, and locate each piece in both tracks by cross-correlation.
+   A click does not work as the marker: the default model removes it
+   (below 1% of the input in the 2026-11-29 run).
 2. **Routing line.** Quit, relaunch with the variable at 50, start the
    same microphone. The log must say `Split output routing` and end
    with `cushion 2400 samples, capture buffer N frames, render buffer
@@ -78,3 +81,9 @@ simulator predicts for comparison (ideal scheduling, ±300 ppm): the
 smallest gap-free cushion is 35 ms for 48 kHz at 512-frame buffers,
 25 ms at 256 frames and 20 ms at 128 frames; the aggregate transport
 settles at about 9 ms of buffered output.
+
+Steps 1 to 3 were run on 2026-11-29 on the built-in microphone
+([record](../acceptance/2026-11-29-split-cushion-delay-sweep.md)): the
+shipped cushion costs about 41 ms against the aggregate transport,
+and no cushion down to 20 ms underran in ten minutes. Steps 4 to 6
+are outstanding.
