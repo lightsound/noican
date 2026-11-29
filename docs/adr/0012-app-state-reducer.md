@@ -596,7 +596,12 @@ Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.restorePreferenc
 Feeds the persisted preferences back through the reducer (the
 restore is an event like everything else, so it stays testable).
 The stored model id is validated against the live registry here —
-the reducer has no model catalog.
+the reducer has no model catalog. An id the registry no longer
+carries (a model removed since it was chosen) is deleted from
+`UserDefaults` at that point: the app already ignores it and runs
+the default, and `persistPreferences` only writes on a change, so
+picking the default would never overwrite it and the stored value
+would keep naming a model that is not the one running.
 
 Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.persistPreferences`.
 

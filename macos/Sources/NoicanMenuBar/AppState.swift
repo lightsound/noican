@@ -224,6 +224,9 @@ final class AppState: ObservableObject {
         let defaults = UserDefaults.standard
         var modelID = defaults.string(forKey: PreferenceKey.modelID)
         if !models.contains(where: { $0.id == modelID }) {
+            if modelID != nil {
+                defaults.removeObject(forKey: PreferenceKey.modelID)
+            }
             modelID = nil
         }
         dispatch(.preferencesRestored(
