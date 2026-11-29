@@ -155,8 +155,10 @@ Run the Level integrity procedure above; the build passes when:
    counts equal the virtual output's channel count (1 on the 1-channel
    driver, 2 on a 2-channel virtual output).
 2. **The same on a composite device**: the same with the MV7i (or
-   another input/output device); the `Split output routing` line is
-   unchanged by the microphone's own output channels.
+   another input/output device); the three channel counts on the
+   `Split output routing` line are unchanged by the microphone's own
+   output channels (the rest of the line — buffer sizes, cushion — may
+   differ between microphones).
 3. **Both ears**: the virtual microphone's signal, played back from a
    recording or monitored through a consumer app, is heard in both
    ears of a pair of headphones.

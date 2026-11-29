@@ -124,8 +124,12 @@ Run the non-48 kHz microphone procedure above; the build passes when:
    clicks, gaps, pitch wobble, or accumulating timing error — on a
    44.1 kHz device this also proves the servo at a non-integer ratio.
 4. **48 kHz microphones unaffected**: the built-in / USB 48 kHz
-   microphone behaves as on the previous build (behavior, quality,
-   latency), measured on the same transport.
+   microphone behaves as on the previous build (behavior, quality).
+   Compare latency only at the same cushion — the one the
+   `Split output routing` line reports, pinned on the other build with
+   `NOICAN_SPLIT_CUSHION_MS` when the shipped defaults differ (builds
+   before the 35 ms rule use 50 ms; see
+   [split-transport-experiment.md](split-transport-experiment.md)).
 5. **Strength alignment**: 50% strength produces a
    single voice (no comb-filter/double voice).
 6. **Rate-change recovery**: an A2DP ↔ HFP renegotiation while running
