@@ -6,8 +6,8 @@ owner's Mac. Scored against "no dropout, no drift artifact, no fault
 over two hours".
 
 **Result in one paragraph.** The run completed 120 minutes. One
-dropout occurred 2 min 29 s after start (underrun counter 2, worker
-block maximum 41.7 ms, longer than the 35 ms cushion); none in the
+dropout occurred 2 min 29 s after start (underrun counter 2; by then
+one worker block of 15,029 had exceeded 10 ms, at 41.7 ms); none in the
 remaining 118 minutes, nor in about 5.4 hours of idle running after
 the run. The delay stayed between 91 and 99 ms without accumulating.
 No fault was found. Drift artifacts: none. Dropout criterion: not
@@ -94,11 +94,16 @@ log and the continuity of the recording.
 
 ## Reading
 
-The single dropout is consistent with the cushion: one 41.7 ms worker
-block exceeds a 35 ms cushion and would have fitted inside 50 ms. One
-event in two hours, at start-up, is the observed cost of the 11 to
-17 ms lower delay; whether such blocks recur outside start-up is not
-shown by one run.
+The run fails the dropout criterion: one event. The smaller cushion is
+a plausible contributor, not a shown cause. The log line carries the
+count of over-budget blocks and the longest block since start (one
+block, 41.7 ms, longer than 35 ms), but not when that block ran or
+how full the ring was at the underrun, so the record does not tie
+the two together. Whether 50 ms would have prevented it is open: the
+50 ms configuration has no comparable two-hour run on this build (the
+2026-11-29 split runs were 75 minutes on another build, and the sweep
+ran ten minutes per cushion). Whether such blocks recur outside
+start-up is not shown by one run either.
 
 ## Evidence
 
