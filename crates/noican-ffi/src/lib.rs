@@ -74,6 +74,7 @@ pub struct NoicanHealth {
     worker_blocks: u64,
     worker_blocks_over_budget: u64,
     worker_block_max_ns: u64,
+    input_silent: bool,
 }
 
 /// See docs/adr/0011-ffi-boundary.md#ffi-status-snapshots.
@@ -238,6 +239,7 @@ pub unsafe extern "C" fn noican_engine_health(handle: *const c_void) -> NoicanHe
         worker_blocks: health.worker_blocks,
         worker_blocks_over_budget: health.worker_blocks_over_budget,
         worker_block_max_ns: health.worker_block_max_ns,
+        input_silent: health.input_silent,
     }
 }
 
@@ -675,6 +677,7 @@ mod tests {
         worker_blocks: 0,
         worker_blocks_over_budget: 0,
         worker_block_max_ns: 0,
+        input_silent: false,
     };
 
     fn assert_silent(levels: NoicanLevels) {

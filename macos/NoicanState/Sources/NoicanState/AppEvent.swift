@@ -22,6 +22,7 @@ public enum AppEvent: Hashable, Sendable {
     case engineStoppedUnexpectedly
     case audioStalled
     case virtualOutputLevelObserved(VirtualOutputLevel)
+    case inputSilenceObserved(Bool)
     case deviceQueryFailed(String)
     case processingAllowanceChanged(Bool)
 }

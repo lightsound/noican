@@ -158,7 +158,7 @@ mod tests {
     use rtrb::RingBuffer;
 
     use super::*;
-    use crate::callback::{CaptureFeed, OutputFeed};
+    use crate::callback::{CaptureFeed, OutputFeed, StarvationWatch};
     use crate::monitor::MonitorState;
 
     const RING_CAPACITY: usize = 48_000;
@@ -189,6 +189,7 @@ mod tests {
         capture: CaptureFeed,
         render: OutputFeed,
         pulses: Arc<AtomicU64>,
+        captured: Arc<AtomicU64>,
         faulted: Arc<AtomicBool>,
         overruns: Arc<AtomicU64>,
         underruns: Arc<AtomicU64>,
@@ -219,6 +220,7 @@ mod tests {
             let underruns = Arc::new(AtomicU64::new(0));
             let block_stats = Arc::new(WorkerBlockStats::new());
             let pulses = Arc::new(AtomicU64::new(0));
+            let captured = Arc::new(AtomicU64::new(0));
             for _ in 0..cushion {
                 output.push(0.0).expect("room to prime");
             }
@@ -242,8 +244,13 @@ mod tests {
             Self {
                 pump: Pump::new(links, bridge),
                 capture: CaptureFeed::new(input_producer, Arc::clone(&overruns)),
-                render: OutputFeed::primed_ring(output_consumer, Arc::clone(&underruns)),
+                render: OutputFeed::primed_ring(
+                    output_consumer,
+                    Arc::clone(&underruns),
+                    StarvationWatch::new(capture_rate, Arc::clone(&captured), Arc::clone(&faulted)),
+                ),
                 pulses,
+                captured,
                 faulted,
                 overruns,
                 underruns,
@@ -261,6 +268,8 @@ mod tests {
                 block.push(signal(self.next));
             }
             self.capture.push(&block);
+            self.captured
+                .fetch_add(u64::try_from(frames).expect("small"), Ordering::Relaxed);
         }
 
         fn work(&mut self) {
@@ -457,6 +466,68 @@ mod tests {
             own.work();
         }
         assert!(own.faulted());
+    }
+
+    #[test]
+    fn a_worker_that_stops_draining_faults_after_a_second_of_silence() {
+        let mut rig = Rig::new(Box::new(Passthrough), 48_000);
+        for _ in 0..2 * TICKS_PER_SECOND {
+            rig.own_clock_tick(48_000, 0, true);
+        }
+        assert!(!rig.faulted());
+
+        let mut silent_ticks = 0;
+        while !rig.faulted() {
+            rig.capture(CALLBACK_FRAMES);
+            rig.render(CALLBACK_FRAMES);
+            silent_ticks += 1;
+            assert!(silent_ticks < 2 * TICKS_PER_SECOND, "never faulted");
+        }
+        assert!(silent_ticks > TICKS_PER_SECOND, "{silent_ticks}");
+    }
+
+    #[test]
+    fn a_long_capture_dropout_is_left_to_the_input_heartbeat() {
+        let mut rig = Rig::new(Box::new(Passthrough), 48_000);
+        for tick in 0..20 * TICKS_PER_SECOND {
+            let capturing = !(2 * TICKS_PER_SECOND..12 * TICKS_PER_SECOND).contains(&tick);
+            rig.own_clock_tick(48_000, 0, capturing);
+        }
+        assert!(rig.underruns() > 9 * 94, "{}", rig.underruns());
+        assert!(!rig.faulted());
+    }
+
+    #[test]
+    fn a_stage_that_outputs_silence_is_not_starvation() {
+        struct Mute;
+
+        impl Stage for Mute {
+            fn id(&self) -> &'static str {
+                "mute"
+            }
+
+            fn process_block(
+                &mut self,
+                _input: &[f32],
+                output: &mut [f32],
+            ) -> Result<(), StageError> {
+                output.fill(0.0);
+                Ok(())
+            }
+
+            fn latency_samples(&self) -> usize {
+                0
+            }
+
+            fn reset(&mut self) {}
+        }
+
+        let mut rig = Rig::new(Box::new(Mute), 48_000);
+        for _ in 0..10 * TICKS_PER_SECOND {
+            rig.own_clock_tick(48_000, 0, true);
+        }
+        assert_eq!(rig.underruns(), 0);
+        assert!(!rig.faulted());
     }
 
     #[test]

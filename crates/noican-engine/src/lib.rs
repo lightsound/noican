@@ -67,6 +67,10 @@ pub enum EngineError {
 
 /// See docs/adr/0002-engine-diagnostics.md#engine-diagnostics.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent status flags that cross the C ABI one by one"
+)]
 pub struct Health {
     /// The transport's audio units are running.
     pub running: bool,
@@ -88,6 +92,8 @@ pub struct Health {
     pub worker_block_max_ns: u64,
     /// The worker's real-time promotion succeeded at start.
     pub worker_realtime: bool,
+    /// See docs/adr/0002-engine-diagnostics.md#input-digital-silence.
+    pub input_silent: bool,
 }
 
 /// See docs/adr/0002-engine-diagnostics.md#level-meters.
@@ -464,6 +470,7 @@ impl Engine {
                 worker_blocks_over_budget: runtime.worker_blocks_over_budget(),
                 worker_block_max_ns: runtime.worker_block_max_ns(),
                 worker_realtime: runtime.worker_realtime(),
+                input_silent: runtime.is_running() && self.levels.input_is_silent(),
             })
     }
 

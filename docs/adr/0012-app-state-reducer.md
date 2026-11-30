@@ -258,6 +258,40 @@ the preview messages) so the header height stays constant. It
 stays visible while a retry is in flight and clears only when the
 retry actually succeeds.
 
+## input-silence-notice
+
+Decided 2026-11-30; recorded here because code comments are banned.
+
+Source: `macos/NoicanState/Sources/NoicanState/AppModel.swift`, `AppModel.inputSilenceNotice`.
+
+One-line notice under the mode control while the engine reports that
+the session's microphone delivers only exact zeros
+(`docs/adr/0002-engine-diagnostics.md#input-digital-silence`). It
+names the device and the usual causes. Like the virtual-output level
+notice it is a warning about the environment, not an engine failure:
+orange, and it leaves the phase, the pill tint and
+`isModeUnfulfilled` alone, because a legitimately silent source
+(another virtual device) reads the same.
+
+Source: `macos/NoicanState/Sources/NoicanState/InputSilence.swift`, `AppReducer.inputSilenceObserved`.
+
+Records the reading and nothing else, accepted only while a transport
+is up because the health poll that keeps it truthful only runs then.
+No effect: restarting cannot bring back a microphone that is muted
+or covered.
+
+Source: `macos/NoicanState/Sources/NoicanState/InputSilence.swift`, `AppReducer.clearTransportReadings`.
+
+The readings the health poll keeps about a live transport (the
+virtual output's level, input silence) describe that transport only,
+so every teardown and rebuild resets them together.
+
+Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.checkEngineHealth`.
+
+The poll forwards `NoicanHealth.input_silent` when it differs from
+the model and writes one log line per change, so a hardware run can
+date the silence from Console.app.
+
 ## launch-at-login-optimistic-toggle
 
 Source: `macos/NoicanState/Sources/NoicanState/AppEvent.swift`, `AppEvent.launchAtLoginToggled`.

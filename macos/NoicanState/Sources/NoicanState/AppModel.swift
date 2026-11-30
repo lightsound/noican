@@ -78,6 +78,7 @@ public struct AppModel: Hashable, Sendable {
     public var isLaunchAtLoginBusy: Bool
     public var messages: MessageSlots
     public var virtualOutputLevel: VirtualOutputLevel
+    public var isInputSilent: Bool
     public var isEngineAvailable: Bool
     public var isProcessingAllowed: Bool
 
@@ -93,6 +94,7 @@ public struct AppModel: Hashable, Sendable {
         isLaunchAtLoginBusy: Bool = false,
         messages: MessageSlots = MessageSlots(),
         virtualOutputLevel: VirtualOutputLevel = .nominal,
+        isInputSilent: Bool = false,
         isEngineAvailable: Bool = true,
         isProcessingAllowed: Bool = true
     ) {
@@ -107,6 +109,7 @@ public struct AppModel: Hashable, Sendable {
         self.isLaunchAtLoginBusy = isLaunchAtLoginBusy
         self.messages = messages
         self.virtualOutputLevel = virtualOutputLevel
+        self.isInputSilent = isInputSilent
         self.isEngineAvailable = isEngineAvailable
         self.isProcessingAllowed = isProcessingAllowed
     }
@@ -197,6 +200,15 @@ extension AppModel {
 
     public var virtualOutputLevelNotice: String? {
         virtualOutputLevel.notice
+    }
+
+    public var inputSilenceNotice: String? {
+        guard isInputSilent, let session = transportSession else {
+            return nil
+        }
+        let name = inputDevices.first(where: { $0.uid == session.inputUID })?.name ?? "the microphone"
+        return "No sound is arriving from \(name) — check that it isn't muted, "
+            + "unplugged, or (for a built-in mic) covered by a closed lid."
     }
 
     public var microphoneNotice: String? {

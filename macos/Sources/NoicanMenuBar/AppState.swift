@@ -329,12 +329,19 @@ extension AppState {
         checkInputRate()
         let health = engine.health
         if health.faulted {
+            if model.engineErrorMessage == nil {
+                diagnostics.recordFault(health, activeModelID: model.selectedModelID)
+            }
             dispatch(.engineFaulted)
             return
         }
         if !health.running {
             dispatch(.engineStoppedUnexpectedly)
             return
+        }
+        if health.input_silent != model.isInputSilent {
+            diagnostics.recordInputSilence(health.input_silent, activeModelID: model.selectedModelID)
+            dispatch(.inputSilenceObserved(health.input_silent))
         }
         let frames = health.frames_processed
         if frames == lastFrameCount {

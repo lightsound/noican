@@ -41,6 +41,8 @@ public enum AppReducer {
             return runtimeStopObserved(state, "Audio stalled — device lost or audio system restarted")
         case let .virtualOutputLevelObserved(level):
             return virtualOutputLevelObserved(state, level)
+        case let .inputSilenceObserved(isSilent):
+            return inputSilenceObserved(state, isSilent)
         case let .deviceQueryFailed(message):
             return deviceQueryFailed(state, message)
         case let .processingAllowanceChanged(isAllowed):
@@ -433,7 +435,7 @@ extension AppReducer {
         var state = state
         state.messages.previewError = nil
         state.messages.modelError = nil
-        state.virtualOutputLevel = .nominal
+        clearTransportReadings(&state)
         state.machine = .settled(.failed(message, session: nil))
         return (state, [.stopEngine])
     }
@@ -457,7 +459,7 @@ extension AppReducer {
     ) -> (state: AppModel, effects: [AppEffect]) {
         var state = state
         state.messages.modelError = nil
-        state.virtualOutputLevel = .nominal
+        clearTransportReadings(&state)
         state.machine = .settled(.off)
         return (state, [.stopEngine])
     }
@@ -470,7 +472,7 @@ extension AppReducer {
         var state = state
         guard !refusesStartWithoutLicense(&state) else { return (state, []) }
         state.messages.modelError = nil
-        state.virtualOutputLevel = .nominal
+        clearTransportReadings(&state)
         guard state.isEngineAvailable else {
             state.machine = .settled(.failed("Rust engine unavailable", session: nil))
             return (state, [.stopEngine])

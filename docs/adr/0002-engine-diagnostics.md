@@ -219,6 +219,40 @@ exactly while a transport is live (including the failed-but-live
 window after an engine fault, matching the teardown-bounded
 polling this replaces).
 
+## input-digital-silence
+
+Decided 2026-11-30; recorded here because code comments are banned.
+
+Source: `crates/noican-coreaudio/src/observe.rs`, `StreamLevels::input_is_silent`.
+
+A microphone that is live never delivers exact zeros for long: even
+in a quiet room its noise floor and dither keep at least one sample
+in every 10 ms block off zero. A capture that delivers nothing but
+`0.0` (or `-0.0`) for 200 consecutive worker blocks, two seconds, is
+therefore a microphone that has stopped hearing: a MacBook's built-in
+microphone with the lid closed, a hardware or interface mute, a
+revoked microphone permission (macOS keeps calling back with zeros),
+or another app holding the device in a mode that mutes it. None of
+these stop the callbacks, so neither the input heartbeat nor any
+fault sees them, and the virtual microphone carries silence while
+the app shows Running.
+
+The test is on the bit pattern after the capture feed has replaced
+non-finite samples with zero, and it runs on the resampled engine
+blocks: the resampler maps exact zeros to exact zeros, so the rate
+does not matter. The count lives with the level meters because it
+is the same per-block fold the worker already does, and it resets
+with them on worker start and stop. A source that is legitimately
+silent, such as another virtual device with nothing playing, also
+trips it; that is why it is a notice, not a fault, and why it clears
+the moment one nonzero sample arrives.
+
+Source: `crates/noican-engine/src/lib.rs`, `Health::input_silent`.
+
+Reported only while the transport runs; the app's health poll turns
+a change into `AppEvent.inputSilenceObserved` (see
+`input-silence-notice`).
+
 ## latency-reporting
 
 Source: `crates/noican-core/src/stage.rs`, `Stage::latency_samples`.
@@ -293,3 +327,47 @@ Source: `crates/noican-coreaudio/src/callback.rs`, `OutputFeed::render`.
 Renders one callback into `samples` (interleaved, `channels` per
 frame); frames the ring cannot serve render silence. Never blocks;
 an underrun is counted with a relaxed add (real-time safe).
+
+## output-starvation-fault
+
+Decided 2026-11-30; recorded here because code comments are banned.
+
+Source: `crates/noican-coreaudio/src/callback.rs`, `StarvationWatch`.
+
+Before this, the split transport had three ways to notice that it had
+stopped working: the input heartbeat (capture callbacks stop), the
+output heartbeat in the pump (render callbacks stop while the worker
+runs), and explicit faults (a failed render, an inference error, the
+worker thread exiting). A worker that is alive but no longer drains
+the capture ring (a hung inference call, a deadlock) fits none of
+them: both device callbacks keep running, so every heartbeat stays
+green, and the render callback writes silence once the cushion has
+drained. The listener hears nothing and the app shows Running; the
+underrun counter climbs, but it was a log line only.
+
+The watch sits in the render callback, where the silence is made. It
+counts consecutive callbacks that delivered no sample at all, and
+faults the transport once that run covers one second of engine-rate
+frames and the capture side delivered at least one second of input
+during the same run. The second condition keeps a capture dropout
+out of it: there the output starves because nothing arrives, which
+is the input heartbeat's case (`audio-stall-heartbeat`) and has its
+own message. Any callback that delivers even one sample resets the
+run, so a worker that is merely slow (partial callbacks, heard as
+breaking up) does not fault; that case stays with the underrun log.
+A model that outputs zeros is not starvation either: the ring is
+full of samples whose value happens to be zero. One second is long
+enough that no scheduling hiccup reaches it (the worst observed
+stall in the two-hour run was about 14 ms) and short enough that the
+user loses one second, not a call.
+
+The watch reads the capture frame counter with a relaxed load and
+stores the shared fault flag, so it allocates nothing and never
+blocks (`docs/adr/0001-realtime-audio-rules.md#realtime-allocation-ban`).
+The fault then surfaces like every other: the 1 Hz health poll
+dispatches `AppEvent.engineFaulted`.
+
+Source: `crates/noican-coreaudio/src/pump.rs`, `tests::a_worker_that_stops_draining_faults_after_a_second_of_silence`.
+
+The simulator stands in for a hung worker by running capture and
+render callbacks without ever stepping the pump.

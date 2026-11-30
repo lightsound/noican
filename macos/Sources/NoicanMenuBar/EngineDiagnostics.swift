@@ -78,6 +78,31 @@ final class EngineDiagnostics {
         }
     }
 
+    func recordFault(_ health: NoicanHealth, activeModelID: String) {
+        Self.log.error(
+            """
+            Engine fault (model: \(activeModelID, privacy: .public)): \
+            input frames \(health.frames_processed, privacy: .public), \
+            worker blocks \(health.worker_blocks, privacy: .public), \
+            output underruns \(health.output_underruns, privacy: .public), \
+            input overruns \(health.input_overruns, privacy: .public)
+            """
+        )
+    }
+
+    func recordInputSilence(_ isSilent: Bool, activeModelID: String) {
+        if isSilent {
+            Self.log.warning(
+                """
+                Input silence: the microphone has delivered only exact zeros for 2 s \
+                (model: \(activeModelID, privacy: .public))
+                """
+            )
+        } else {
+            Self.log.info("Input silence: signal is back")
+        }
+    }
+
     func recordVirtualOutputLevel(_ level: VirtualOutputLevel, deviceName: String) {
         guard level != lastVirtualOutputLevel else {
             return

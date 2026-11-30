@@ -4,11 +4,14 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 const LEVEL_DECAY_PER_BLOCK: f32 = 0.9;
 
+const SILENT_INPUT_BLOCKS: u32 = 200;
+
 /// See docs/adr/0001-realtime-audio-rules.md#lock-free-worker-observability.
 #[derive(Debug, Default)]
 pub struct StreamLevels {
     input_bits: AtomicU32,
     output_bits: AtomicU32,
+    silent_input_blocks: AtomicU32,
 }
 
 impl StreamLevels {
@@ -18,6 +21,7 @@ impl StreamLevels {
         Self {
             input_bits: AtomicU32::new(0),
             output_bits: AtomicU32::new(0),
+            silent_input_blocks: AtomicU32::new(0),
         }
     }
 
@@ -27,12 +31,27 @@ impl StreamLevels {
     pub fn update(&self, input_block: &[f32], output_block: &[f32]) {
         fold_peak(&self.input_bits, input_block);
         fold_peak(&self.output_bits, output_block);
+        let silent = if input_block.iter().all(|sample| sample.abs().to_bits() == 0) {
+            self.silent_input_blocks
+                .load(Ordering::Relaxed)
+                .saturating_add(1)
+        } else {
+            0
+        };
+        self.silent_input_blocks.store(silent, Ordering::Relaxed);
     }
 
     /// Resets both meters to silence (worker start and stop).
     pub fn reset(&self) {
         self.input_bits.store(0, Ordering::Relaxed);
         self.output_bits.store(0, Ordering::Relaxed);
+        self.silent_input_blocks.store(0, Ordering::Relaxed);
+    }
+
+    /// See docs/adr/0002-engine-diagnostics.md#input-digital-silence.
+    #[must_use]
+    pub fn input_is_silent(&self) -> bool {
+        self.silent_input_blocks.load(Ordering::Relaxed) >= SILENT_INPUT_BLOCKS
     }
 
     /// Decayed linear peak of the model input, in `0.0..=1.0`.
@@ -145,6 +164,39 @@ mod tests {
         levels.reset();
         assert!(levels.input().abs() < f32::EPSILON);
         assert!(levels.output().abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn only_a_sustained_run_of_exact_zeros_marks_the_input_silent() {
+        let levels = StreamLevels::new();
+        for _ in 0..SILENT_INPUT_BLOCKS - 1 {
+            levels.update(&[0.0, -0.0, 0.0], &[0.0]);
+        }
+        assert!(!levels.input_is_silent());
+        levels.update(&[0.0; 480], &[0.0]);
+        assert!(levels.input_is_silent());
+
+        levels.update(&[0.0, 1e-30, 0.0], &[0.0]);
+        assert!(!levels.input_is_silent(), "any nonzero sample is signal");
+
+        for _ in 0..SILENT_INPUT_BLOCKS {
+            levels.update(&[0.0], &[0.0]);
+        }
+        assert!(levels.input_is_silent());
+        levels.reset();
+        assert!(!levels.input_is_silent());
+    }
+
+    #[test]
+    fn a_quiet_but_live_microphone_is_not_silent() {
+        let levels = StreamLevels::new();
+        let floor: Vec<f32> = (0..480_u16)
+            .map(|index| if index % 7 == 0 { 3e-5 } else { 0.0 })
+            .collect();
+        for _ in 0..10 * SILENT_INPUT_BLOCKS {
+            levels.update(&floor, &[0.0]);
+        }
+        assert!(!levels.input_is_silent());
     }
 
     #[test]
