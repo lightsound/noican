@@ -388,6 +388,7 @@ struct Shared {
     input_overruns: Arc<AtomicU64>,
     block_stats: Arc<WorkerBlockStats>,
     worker_realtime: Arc<AtomicBool>,
+    detached: Arc<AtomicBool>,
 }
 
 impl Shared {
@@ -401,7 +402,14 @@ impl Shared {
             input_overruns: Arc::new(AtomicU64::new(0)),
             block_stats: Arc::new(WorkerBlockStats::new()),
             worker_realtime: Arc::new(AtomicBool::new(false)),
+            detached: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    fn retire(&self, worker: JoinHandle<()>) {
+        if !join_within(worker, WORKER_JOIN_TIMEOUT) {
+            self.detached.store(true, Ordering::Release);
+        }
     }
 
     fn request_shutdown(&self) {
@@ -423,6 +431,7 @@ impl Shared {
             output,
             tee,
             levels,
+            detached: Arc::clone(&self.detached),
             faulted: Arc::clone(&self.faulted),
             block_stats: Arc::clone(&self.block_stats),
         }
@@ -438,7 +447,7 @@ fn spawn_worker(body: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>, 
 
 fn stop_worker(shared: &Shared, worker: JoinHandle<()>) {
     shared.request_shutdown();
-    let _joined = join_within(worker, WORKER_JOIN_TIMEOUT);
+    shared.retire(worker);
 }
 
 #[derive(Debug)]
@@ -518,7 +527,7 @@ impl Runtime {
         self.transport.stop_units();
         self.shared.request_shutdown();
         if let Some(worker) = self.worker.take() {
-            let _joined = join_within(worker, WORKER_JOIN_TIMEOUT);
+            self.shared.retire(worker);
         }
         unsafe {
             self.transport.dispose();

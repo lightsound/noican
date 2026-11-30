@@ -647,6 +647,15 @@ output-starvation fault does. Past the bound the thread is let go
 (detached) and leaks; a leaked thread is the lesser harm than an app
 that no longer answers.
 
+A let-go pump may still return from its call later, after a new
+runtime has started. The level meters and the preview monitor state
+are cells the engine shares across runtimes, so the runtime marks
+the worker `detached` when the bound expires, and a detached pump
+writes neither meters nor monitor audio and skips the meter reset on
+drop (`Pump::run_block`, `tests::a_detached_pump_leaves_the_shared_meters_to_its_successor`).
+Its own fault flag and counters belong to the old runtime and are
+dropped with it.
+
 Source: `crates/noican-coreaudio/src/macos/mod.rs`, `dispose_unit`.
 
 Uninitializes and disposes a stopped audio unit. Callbacks must no

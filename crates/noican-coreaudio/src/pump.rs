@@ -38,6 +38,7 @@ pub(crate) struct PumpLinks {
     pub(crate) output: Producer<f32>,
     pub(crate) tee: MonitorTee,
     pub(crate) levels: Arc<StreamLevels>,
+    pub(crate) detached: Arc<AtomicBool>,
     pub(crate) faulted: Arc<AtomicBool>,
     pub(crate) block_stats: Arc<WorkerBlockStats>,
 }
@@ -149,8 +150,10 @@ impl Pump {
             self.output_block.fill(0.0);
             links.faulted.store(true, Ordering::Release);
         }
-        links.levels.update(&self.input_block, &self.output_block);
-        let _teed = links.tee.feed(&self.output_block);
+        if !links.detached.load(Ordering::Acquire) {
+            links.levels.update(&self.input_block, &self.output_block);
+            let _teed = links.tee.feed(&self.output_block);
+        }
         for sample in self.output_block.iter().copied() {
             let _ignored = links.output.push(sample);
         }
@@ -162,7 +165,9 @@ impl Pump {
 
 impl Drop for Pump {
     fn drop(&mut self) {
-        self.links.levels.reset();
+        if !self.links.detached.load(Ordering::Acquire) {
+            self.links.levels.reset();
+        }
         self.links.block_stats.reset();
     }
 }
@@ -211,6 +216,8 @@ mod tests {
         overruns: Arc<AtomicU64>,
         underruns: Arc<AtomicU64>,
         block_stats: Arc<WorkerBlockStats>,
+        levels: Arc<StreamLevels>,
+        detached: Arc<AtomicBool>,
         next: u32,
         owed: u64,
         rendered: Vec<f32>,
@@ -238,6 +245,8 @@ mod tests {
             let block_stats = Arc::new(WorkerBlockStats::new());
             let pulses = Arc::new(AtomicU64::new(0));
             let captured = Arc::new(AtomicU64::new(0));
+            let levels = Arc::new(StreamLevels::new());
+            let detached = Arc::new(AtomicBool::new(false));
             for _ in 0..cushion {
                 output.push(0.0).expect("room to prime");
             }
@@ -254,7 +263,8 @@ mod tests {
                     monitor_producer,
                     Arc::new(AtomicI32::new(MonitorState::Off.as_raw())),
                 ),
-                levels: Arc::new(StreamLevels::new()),
+                levels: Arc::clone(&levels),
+                detached: Arc::clone(&detached),
                 faulted: Arc::clone(&faulted),
                 block_stats: Arc::clone(&block_stats),
             };
@@ -272,6 +282,8 @@ mod tests {
                 overruns,
                 underruns,
                 block_stats,
+                levels,
+                detached,
                 next: 0,
                 owed: 0,
                 rendered: Vec::new(),
@@ -560,6 +572,23 @@ mod tests {
         assert!(!join_within(hung, std::time::Duration::from_millis(50)));
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
         drop(release);
+    }
+
+    #[test]
+    fn a_detached_pump_leaves_the_shared_meters_to_its_successor() {
+        let mut rig = Rig::new(Box::new(Passthrough), 48_000);
+        rig.levels.update(&[0.0; 480], &[0.0; 480]);
+        rig.detached.store(true, Ordering::Release);
+        rig.capture(CALLBACK_FRAMES);
+        rig.work();
+        assert!(rig.levels.input().abs() < f32::EPSILON, "no meter write");
+        rig.levels.update(&[0.5], &[0.5]);
+        let levels = Arc::clone(&rig.levels);
+        drop(rig);
+        assert!(
+            (levels.input() - 0.5).abs() < f32::EPSILON,
+            "no reset on drop"
+        );
     }
 
     #[test]
