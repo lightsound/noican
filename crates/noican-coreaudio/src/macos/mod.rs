@@ -25,7 +25,7 @@ use crate::callback::{
 };
 use crate::monitor::{MonitorTee, fourcc};
 use crate::observe::{StreamLevels, WorkerBlockStats};
-use crate::pump::{Pump, PumpLinks};
+use crate::pump::{Pump, PumpLinks, WORKER_JOIN_TIMEOUT, join_within};
 
 mod monitor;
 mod split;
@@ -438,7 +438,7 @@ fn spawn_worker(body: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>, 
 
 fn stop_worker(shared: &Shared, worker: JoinHandle<()>) {
     shared.request_shutdown();
-    let _ignored = worker.join();
+    let _joined = join_within(worker, WORKER_JOIN_TIMEOUT);
 }
 
 #[derive(Debug)]
@@ -518,7 +518,7 @@ impl Runtime {
         self.transport.stop_units();
         self.shared.request_shutdown();
         if let Some(worker) = self.worker.take() {
-            let _ignored = worker.join();
+            let _joined = join_within(worker, WORKER_JOIN_TIMEOUT);
         }
         unsafe {
             self.transport.dispose();

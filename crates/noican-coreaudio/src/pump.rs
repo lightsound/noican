@@ -15,6 +15,23 @@ pub(crate) const NATIVE_CHUNK_SAMPLES: usize = 480;
 
 pub(crate) const OUTPUT_STALL_BLOCKS: usize = 300;
 
+pub(crate) const WORKER_JOIN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+
+pub(crate) fn join_within(
+    worker: std::thread::JoinHandle<()>,
+    timeout: std::time::Duration,
+) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while !worker.is_finished() {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let _ignored = worker.join();
+    true
+}
+
 pub(crate) struct PumpLinks {
     pub(crate) engine: SwitchingEngine,
     pub(crate) input: Consumer<f32>,
@@ -528,6 +545,21 @@ mod tests {
         }
         assert_eq!(rig.underruns(), 0);
         assert!(!rig.faulted());
+    }
+
+    #[test]
+    fn a_finished_worker_is_joined_and_a_hung_one_is_let_go() {
+        let quick = std::thread::spawn(|| {});
+        assert!(join_within(quick, WORKER_JOIN_TIMEOUT));
+
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let hung = std::thread::spawn(move || {
+            let _released = blocked.recv();
+        });
+        let started = std::time::Instant::now();
+        assert!(!join_within(hung, std::time::Duration::from_millis(50)));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        drop(release);
     }
 
     #[test]

@@ -155,7 +155,12 @@ at once is shown instead of hidden. A restart whose start fails
 settles with that start error, as any start does. Only engine faults
 restart; device loss and stalls (`runtimeStopObserved`) keep their
 messages, because rebuilding against a missing device would only
-fail again.
+fail again. The rebuild arms the preview monitor only if the live
+session had it armed, not because Preview is selected: after a
+feedback trip the mode stays Preview but the user was told to
+select it again before local playback resumes. The stop half of the
+rebuild cannot hang on a stuck worker; see
+`docs/adr/0003-coreaudio-transport.md#transport-pointer-ownership`.
 
 Source: `macos/NoicanState/Sources/NoicanState/AppModel.swift`, `AppModel.lastFaultRestartUptime`.
 

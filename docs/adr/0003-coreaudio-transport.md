@@ -631,12 +631,21 @@ Disposes the audio unit(s) and reclaims the callback context(s).
 # Safety
 
 Callbacks must no longer be running (units stopped, worker
-joined), and this must be called at most once.
+joined or let go), and this must be called at most once. A worker
+that is let go owns only its ring ends, which share their buffer
+with the disposed contexts through reference counts, so disposing
+under it is sound.
 
 Source: `crates/noican-coreaudio/src/macos/mod.rs`, `Runtime::stop`.
 
 Units are stopped and the worker joined, and `running` guards
-against a second call.
+against a second call. The join is bounded (`join_within`, 500 ms):
+a worker stuck inside an inference call never sees the shutdown
+flag, and an unbounded join would freeze the main thread that calls
+stop, which is exactly what the automatic restart after an
+output-starvation fault does. Past the bound the thread is let go
+(detached) and leaks; a leaked thread is the lesser harm than an app
+that no longer answers.
 
 Source: `crates/noican-coreaudio/src/macos/mod.rs`, `dispose_unit`.
 

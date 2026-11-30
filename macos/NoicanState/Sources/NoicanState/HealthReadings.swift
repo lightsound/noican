@@ -34,7 +34,7 @@ extension AppReducer {
         _ state: AppModel,
         uptime: Double
     ) -> (state: AppModel, effects: [AppEffect])? {
-        guard state.liveRunningSession != nil else {
+        guard let session = state.liveRunningSession else {
             return nil
         }
         if let last = state.lastFaultRestartUptime, uptime - last < faultRestartCooldown {
@@ -42,7 +42,7 @@ extension AppReducer {
         }
         var state = state
         state.lastFaultRestartUptime = uptime
-        return startTransition(state, monitor: state.mode == .preview, revertInputUID: nil)
+        return startTransition(state, monitor: session.isMonitorArmed, revertInputUID: nil)
     }
 
     static func clearTransportReadings(_ state: inout AppModel) {

@@ -67,6 +67,20 @@ struct FaultRestartTests {
         }
     }
 
+    @Test("A Preview disarmed by a feedback trip stays disarmed through the restart")
+    func tripDisarmSurvivesRestart() {
+        let disarmed = drive(runningModel(mode: .preview), [
+            .monitorTripped, .monitorChangeCompleted(error: nil)
+        ])
+        #expect(disarmed.mode == .preview)
+        #expect(disarmed.liveRunningSession?.isMonitorArmed == false)
+        let (state, effects) = step(disarmed, .engineFaulted(uptime: 500))
+        let attempt = StartAttempt(modelID: "dfn3", inputUID: builtInMic.uid, monitor: false)
+        #expect(effects == [.stopEngine, .startEngine(attempt)])
+        let recovered = drive(state, [.startCompleted(error: nil)])
+        #expect(recovered.liveRunningSession?.isMonitorArmed == false)
+    }
+
     @Test("A second fault inside the cooldown settles as failed")
     func secondFaultFails() {
         let restarting = drive(runningModel(), [.engineFaulted(uptime: 500)])
