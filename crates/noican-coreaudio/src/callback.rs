@@ -2,6 +2,8 @@
 
 use std::mem::size_of;
 use std::sync::Arc;
+#[cfg(any(target_os = "macos", test))]
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rtrb::{Consumer, Producer};
@@ -139,17 +141,75 @@ impl RenderFailures {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug)]
+pub(crate) struct StarvationWatch {
+    capture_frames: Arc<AtomicU64>,
+    faulted: Arc<AtomicBool>,
+    render_limit: u64,
+    capture_limit: u64,
+    render_run: u64,
+    capture_mark: u64,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl StarvationWatch {
+    pub(crate) fn new(
+        capture_rate: u32,
+        capture_frames: Arc<AtomicU64>,
+        faulted: Arc<AtomicBool>,
+    ) -> Self {
+        Self {
+            capture_frames,
+            faulted,
+            render_limit: u64::from(noican_core::ENGINE_SAMPLE_RATE),
+            capture_limit: u64::from(capture_rate.max(1)),
+            render_run: 0,
+            capture_mark: 0,
+        }
+    }
+
+    fn observe(&mut self, frames: usize, delivered: bool) {
+        if delivered {
+            self.render_run = 0;
+            return;
+        }
+        let captured = self.capture_frames.load(Ordering::Relaxed);
+        if self.render_run == 0 {
+            self.capture_mark = captured;
+        }
+        self.render_run = self
+            .render_run
+            .saturating_add(u64::try_from(frames.max(1)).unwrap_or(u64::MAX));
+        if self.render_run >= self.render_limit
+            && captured.wrapping_sub(self.capture_mark) >= self.capture_limit
+        {
+            self.faulted.store(true, Ordering::Release);
+        }
+    }
+}
+
 /// See docs/adr/0002-engine-diagnostics.md#output-underrun-counting.
 #[derive(Debug)]
 pub struct OutputFeed {
     ring: Consumer<f32>,
     underruns: Arc<AtomicU64>,
+    #[cfg(any(target_os = "macos", test))]
+    starvation: StarvationWatch,
 }
 
 impl OutputFeed {
     #[cfg(any(target_os = "macos", test))]
-    pub(crate) const fn primed_ring(ring: Consumer<f32>, underruns: Arc<AtomicU64>) -> Self {
-        Self { ring, underruns }
+    pub(crate) const fn primed_ring(
+        ring: Consumer<f32>,
+        underruns: Arc<AtomicU64>,
+        starvation: StarvationWatch,
+    ) -> Self {
+        Self {
+            ring,
+            underruns,
+            starvation,
+        }
     }
 
     /// See docs/adr/0002-engine-diagnostics.md#output-underrun-counting.
@@ -164,6 +224,9 @@ impl OutputFeed {
         if !delivered || short {
             self.underruns.fetch_add(1, Ordering::Relaxed);
         }
+        #[cfg(any(target_os = "macos", test))]
+        self.starvation
+            .observe(samples.len() / channels.max(1), delivered);
     }
 }
 
@@ -338,11 +401,60 @@ mod tests {
         assert_eq!(overruns.load(Ordering::Relaxed), 512);
     }
 
+    fn watch() -> (StarvationWatch, Arc<AtomicU64>, Arc<AtomicBool>) {
+        let captured = Arc::new(AtomicU64::new(0));
+        let faulted = Arc::new(AtomicBool::new(false));
+        (
+            StarvationWatch::new(16_000, Arc::clone(&captured), Arc::clone(&faulted)),
+            captured,
+            faulted,
+        )
+    }
+
+    #[test]
+    fn starvation_faults_only_after_a_second_of_dry_render_with_live_capture() {
+        let (mut watch, captured, faulted) = watch();
+        for _ in 0..93 {
+            captured.fetch_add(512, Ordering::Relaxed);
+            watch.observe(512, false);
+        }
+        assert!(!faulted.load(Ordering::Acquire), "47,616 render frames");
+        watch.observe(512, false);
+        assert!(faulted.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn starvation_resets_on_any_delivered_callback() {
+        let (mut watch, captured, faulted) = watch();
+        for round in 0..1_000 {
+            captured.fetch_add(512, Ordering::Relaxed);
+            watch.observe(512, round % 90 == 89);
+        }
+        assert!(!faulted.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn starvation_without_capture_is_not_a_fault() {
+        let (mut watch, captured, faulted) = watch();
+        for _ in 0..1_000 {
+            watch.observe(512, false);
+        }
+        captured.fetch_add(15_999, Ordering::Relaxed);
+        watch.observe(512, false);
+        assert!(
+            !faulted.load(Ordering::Acquire),
+            "under a second of capture"
+        );
+        captured.fetch_add(1, Ordering::Relaxed);
+        watch.observe(512, false);
+        assert!(faulted.load(Ordering::Acquire));
+    }
+
     #[test]
     fn a_feed_over_a_primed_ring_counts_every_shortfall() {
         let (mut producer, consumer) = RingBuffer::new(8);
         let underruns = Arc::new(AtomicU64::new(0));
-        let mut feed = OutputFeed::primed_ring(consumer, Arc::clone(&underruns));
+        let mut feed = OutputFeed::primed_ring(consumer, Arc::clone(&underruns), watch().0);
         let mut stereo = [9.0_f32; 4];
 
         producer.push(0.5).expect("ring has room");

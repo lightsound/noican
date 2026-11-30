@@ -137,13 +137,47 @@ Whether the Rust engine handle was created. When false, mode and
 selection changes still update the pickers but never claim engine
 transitions.
 
+## engine-fault-auto-restart
+
+Decided 2026-11-30; recorded here because code comments are banned.
+
+Source: `macos/NoicanState/Sources/NoicanState/HealthReadings.swift`, `AppReducer.faultRestart`.
+
+Every silent failure seen on hardware so far went away with Off and
+On, and the person it hurts is in a call, not looking at the menu
+bar. A fault from a running session therefore rebuilds it in the
+same mode, with the same effects a retap would emit, and the user
+loses about a second of audio instead of the rest of the call. The
+restart is not a loop: it happens at most once per cooldown (60
+seconds of system uptime), and a second fault inside it settles in
+the failed phase with the old message, so a fault that comes back
+at once is shown instead of hidden. A restart whose start fails
+settles with that start error, as any start does. Only engine faults
+restart; device loss and stalls (`runtimeStopObserved`) keep their
+messages, because rebuilding against a missing device would only
+fail again. The rebuild arms the preview monitor only if the live
+session had it armed, not because Preview is selected: after a
+feedback trip the mode stays Preview but the user was told to
+select it again before local playback resumes. The stop half of the
+rebuild cannot hang on a stuck worker; see
+`docs/adr/0003-coreaudio-transport.md#transport-pointer-ownership`.
+
+Source: `macos/NoicanState/Sources/NoicanState/AppModel.swift`, `AppModel.lastFaultRestartUptime`.
+
+Uptime of the last automatic restart, kept across sessions so a
+rebuilt session cannot restart itself again inside the cooldown.
+The shell supplies the clock in the event; the reducer stays pure.
+
 ## engine-fault-handling
 
 Source: `macos/NoicanState/Sources/NoicanState/AppEvent.swift`, `AppEvent.engineFaulted`.
 
 The health poll found the engine faulted (audio callback,
-workgroup, or inference fault). The transport stays up; the next
-user action tears it down.
+workgroup, inference, or output-starvation fault). `uptime` is the
+system uptime of the reading, the clock the restart cooldown is
+measured on (see `engine-fault-auto-restart`). Unless the reducer
+restarts, the transport stays up and the next user action tears it
+down.
 
 ## engine-fault-keeps-transport
 
@@ -161,11 +195,12 @@ Set after an audio callback, workgroup, or inference fault.
 
 ## engine-fault-vs-runtime-stop
 
-Source: `macos/NoicanState/Sources/NoicanState/AppReducer.swift`, `AppReducer.engineFaulted`.
+Source: `macos/NoicanState/Sources/NoicanState/HealthReadings.swift`, `AppReducer.engineFaulted`.
 
-An engine fault reports failure without tearing the transport
-down (the session stays in the failed phase); the next user
-action rebuilds it.
+An engine fault from a running session first rebuilds it once
+(`engine-fault-auto-restart`). A fault inside the cooldown reports
+failure without tearing the transport down (the session stays in
+the failed phase); the next user action rebuilds it.
 
 Source: `macos/NoicanState/Sources/NoicanState/AppReducer.swift`, `AppReducer.runtimeStopObserved`.
 
@@ -257,6 +292,40 @@ Full engine failure text, displayed under the mode control (with
 the preview messages) so the header height stays constant. It
 stays visible while a retry is in flight and clears only when the
 retry actually succeeds.
+
+## input-silence-notice
+
+Decided 2026-11-30; recorded here because code comments are banned.
+
+Source: `macos/NoicanState/Sources/NoicanState/AppModel.swift`, `AppModel.inputSilenceNotice`.
+
+One-line notice under the mode control while the engine reports that
+the session's microphone delivers only exact zeros
+(`docs/adr/0002-engine-diagnostics.md#input-digital-silence`). It
+names the device and the usual causes. Like the virtual-output level
+notice it is a warning about the environment, not an engine failure:
+orange, and it leaves the phase, the pill tint and
+`isModeUnfulfilled` alone, because a legitimately silent source
+(another virtual device) reads the same.
+
+Source: `macos/NoicanState/Sources/NoicanState/HealthReadings.swift`, `AppReducer.inputSilenceObserved`.
+
+Records the reading and nothing else, accepted only while a transport
+is up because the health poll that keeps it truthful only runs then.
+No effect: restarting cannot bring back a microphone that is muted
+or covered.
+
+Source: `macos/NoicanState/Sources/NoicanState/HealthReadings.swift`, `AppReducer.clearTransportReadings`.
+
+The readings the health poll keeps about a live transport (the
+virtual output's level, input silence) describe that transport only,
+so every teardown and rebuild resets them together.
+
+Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.checkEngineHealth`.
+
+The poll forwards `NoicanHealth.input_silent` when it differs from
+the model and writes one log line per change, so a hardware run can
+date the silence from Console.app.
 
 ## launch-at-login-optimistic-toggle
 

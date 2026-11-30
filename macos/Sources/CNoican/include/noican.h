@@ -32,6 +32,7 @@ typedef struct NoicanHealth {
   uint64_t worker_blocks;
   uint64_t worker_blocks_over_budget;
   uint64_t worker_block_max_ns;
+  bool input_silent;
 } NoicanHealth;
 
 typedef struct NoicanLevels {

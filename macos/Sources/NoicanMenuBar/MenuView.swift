@@ -118,6 +118,12 @@ struct MenuView: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let notice = model.inputSilenceNotice {
+                Text(notice)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, contentPadding)
         .padding(.bottom, 10)

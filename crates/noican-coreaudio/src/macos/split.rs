@@ -9,7 +9,7 @@ use std::sync::{
 use noican_core::{DriftServo, InputResampler, SwitchingEngine};
 use rtrb::RingBuffer;
 
-use crate::callback::OutputFeed;
+use crate::callback::{OutputFeed, StarvationWatch};
 use crate::observe::StreamLevels;
 use crate::pump::{ClockBridge, NATIVE_CHUNK_SAMPLES, Pump};
 use crate::routing::split_render_channels;
@@ -64,7 +64,15 @@ pub(super) fn start(
     let output_pulses = Arc::new(AtomicU64::new(0));
     let (output_unit, output_context, routing) = build_output_half(
         output_device,
-        OutputFeed::primed_ring(output_consumer, Arc::clone(&shared.underruns)),
+        OutputFeed::primed_ring(
+            output_consumer,
+            Arc::clone(&shared.underruns),
+            StarvationWatch::new(
+                capture_rate,
+                Arc::clone(&shared.frames),
+                Arc::clone(&shared.faulted),
+            ),
+        ),
         &output_pulses,
     )?;
     let capture_frames = buffer_frames(capture_unit.raw());

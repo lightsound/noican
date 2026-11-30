@@ -129,9 +129,11 @@ struct VirtualOutputLevelReducerTests {
 
     @Test("The notice survives an engine fault while the transport stays up")
     func keptThroughFault() {
-        let faulted = drive(runningModel(), [
+        var restarted = runningModel()
+        restarted.lastFaultRestartUptime = 0
+        let faulted = drive(restarted, [
             .virtualOutputLevelObserved(.muted),
-            .engineFaulted
+            .engineFaulted(uptime: 1)
         ])
         #expect(faulted.virtualOutputLevelNotice == VirtualOutputLevel.muted.notice)
         let cleared = drive(faulted, [.virtualOutputLevelObserved(.nominal)])

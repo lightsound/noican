@@ -82,7 +82,7 @@ struct StartStopTests {
         let busy = drive(readyModel(), [tap(.on)])
         for event in [
             tap(.off), tap(.preview), .modelSelected("dpdfnet2"),
-            .microphoneSelected(usbMic.uid), .monitorTripped, .engineFaulted
+            .microphoneSelected(usbMic.uid), .monitorTripped, .engineFaulted(uptime: 0)
         ] as [AppEvent] {
             let (state, effects) = step(busy, event)
             #expect(state.machine == busy.machine, "\(event) must not disturb the transition")
@@ -478,9 +478,11 @@ struct EnvironmentTests {
         #expect(state.engineErrorMessage == "Audio stalled — device lost or audio system restarted")
     }
 
-    @Test("An engine fault keeps the session for the next user action")
+    @Test("A repeated engine fault keeps the session for the next user action")
     func faultKeepsSession() {
-        let (state, effects) = step(runningModel(), .engineFaulted)
+        var restarted = runningModel()
+        restarted.lastFaultRestartUptime = 100
+        let (state, effects) = step(restarted, .engineFaulted(uptime: 159))
         #expect(effects.isEmpty, "a fault does not tear the transport down")
         let session = EngineSession(modelID: "dfn3", inputUID: builtInMic.uid)
         #expect(state.machine == .settled(

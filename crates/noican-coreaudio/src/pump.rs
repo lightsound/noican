@@ -15,12 +15,30 @@ pub(crate) const NATIVE_CHUNK_SAMPLES: usize = 480;
 
 pub(crate) const OUTPUT_STALL_BLOCKS: usize = 300;
 
+pub(crate) const WORKER_JOIN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+
+pub(crate) fn join_within(
+    worker: std::thread::JoinHandle<()>,
+    timeout: std::time::Duration,
+) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while !worker.is_finished() {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let _ignored = worker.join();
+    true
+}
+
 pub(crate) struct PumpLinks {
     pub(crate) engine: SwitchingEngine,
     pub(crate) input: Consumer<f32>,
     pub(crate) output: Producer<f32>,
     pub(crate) tee: MonitorTee,
     pub(crate) levels: Arc<StreamLevels>,
+    pub(crate) detached: Arc<AtomicBool>,
     pub(crate) faulted: Arc<AtomicBool>,
     pub(crate) block_stats: Arc<WorkerBlockStats>,
 }
@@ -132,8 +150,10 @@ impl Pump {
             self.output_block.fill(0.0);
             links.faulted.store(true, Ordering::Release);
         }
-        links.levels.update(&self.input_block, &self.output_block);
-        let _teed = links.tee.feed(&self.output_block);
+        if !links.detached.load(Ordering::Acquire) {
+            links.levels.update(&self.input_block, &self.output_block);
+            let _teed = links.tee.feed(&self.output_block);
+        }
         for sample in self.output_block.iter().copied() {
             let _ignored = links.output.push(sample);
         }
@@ -145,7 +165,9 @@ impl Pump {
 
 impl Drop for Pump {
     fn drop(&mut self) {
-        self.links.levels.reset();
+        if !self.links.detached.load(Ordering::Acquire) {
+            self.links.levels.reset();
+        }
         self.links.block_stats.reset();
     }
 }
@@ -158,7 +180,7 @@ mod tests {
     use rtrb::RingBuffer;
 
     use super::*;
-    use crate::callback::{CaptureFeed, OutputFeed};
+    use crate::callback::{CaptureFeed, OutputFeed, StarvationWatch};
     use crate::monitor::MonitorState;
 
     const RING_CAPACITY: usize = 48_000;
@@ -189,10 +211,13 @@ mod tests {
         capture: CaptureFeed,
         render: OutputFeed,
         pulses: Arc<AtomicU64>,
+        captured: Arc<AtomicU64>,
         faulted: Arc<AtomicBool>,
         overruns: Arc<AtomicU64>,
         underruns: Arc<AtomicU64>,
         block_stats: Arc<WorkerBlockStats>,
+        levels: Arc<StreamLevels>,
+        detached: Arc<AtomicBool>,
         next: u32,
         owed: u64,
         rendered: Vec<f32>,
@@ -219,6 +244,9 @@ mod tests {
             let underruns = Arc::new(AtomicU64::new(0));
             let block_stats = Arc::new(WorkerBlockStats::new());
             let pulses = Arc::new(AtomicU64::new(0));
+            let captured = Arc::new(AtomicU64::new(0));
+            let levels = Arc::new(StreamLevels::new());
+            let detached = Arc::new(AtomicBool::new(false));
             for _ in 0..cushion {
                 output.push(0.0).expect("room to prime");
             }
@@ -235,19 +263,27 @@ mod tests {
                     monitor_producer,
                     Arc::new(AtomicI32::new(MonitorState::Off.as_raw())),
                 ),
-                levels: Arc::new(StreamLevels::new()),
+                levels: Arc::clone(&levels),
+                detached: Arc::clone(&detached),
                 faulted: Arc::clone(&faulted),
                 block_stats: Arc::clone(&block_stats),
             };
             Self {
                 pump: Pump::new(links, bridge),
                 capture: CaptureFeed::new(input_producer, Arc::clone(&overruns)),
-                render: OutputFeed::primed_ring(output_consumer, Arc::clone(&underruns)),
+                render: OutputFeed::primed_ring(
+                    output_consumer,
+                    Arc::clone(&underruns),
+                    StarvationWatch::new(capture_rate, Arc::clone(&captured), Arc::clone(&faulted)),
+                ),
                 pulses,
+                captured,
                 faulted,
                 overruns,
                 underruns,
                 block_stats,
+                levels,
+                detached,
                 next: 0,
                 owed: 0,
                 rendered: Vec::new(),
@@ -261,6 +297,8 @@ mod tests {
                 block.push(signal(self.next));
             }
             self.capture.push(&block);
+            self.captured
+                .fetch_add(u64::try_from(frames).expect("small"), Ordering::Relaxed);
         }
 
         fn work(&mut self) {
@@ -457,6 +495,100 @@ mod tests {
             own.work();
         }
         assert!(own.faulted());
+    }
+
+    #[test]
+    fn a_worker_that_stops_draining_faults_after_a_second_of_silence() {
+        let mut rig = Rig::new(Box::new(Passthrough), 48_000);
+        for _ in 0..2 * TICKS_PER_SECOND {
+            rig.own_clock_tick(48_000, 0, true);
+        }
+        assert!(!rig.faulted());
+
+        let mut silent_ticks = 0;
+        while !rig.faulted() {
+            rig.capture(CALLBACK_FRAMES);
+            rig.render(CALLBACK_FRAMES);
+            silent_ticks += 1;
+            assert!(silent_ticks < 2 * TICKS_PER_SECOND, "never faulted");
+        }
+        assert!(silent_ticks > TICKS_PER_SECOND, "{silent_ticks}");
+    }
+
+    #[test]
+    fn a_long_capture_dropout_is_left_to_the_input_heartbeat() {
+        let mut rig = Rig::new(Box::new(Passthrough), 48_000);
+        for tick in 0..20 * TICKS_PER_SECOND {
+            let capturing = !(2 * TICKS_PER_SECOND..12 * TICKS_PER_SECOND).contains(&tick);
+            rig.own_clock_tick(48_000, 0, capturing);
+        }
+        assert!(rig.underruns() > 9 * 94, "{}", rig.underruns());
+        assert!(!rig.faulted());
+    }
+
+    #[test]
+    fn a_stage_that_outputs_silence_is_not_starvation() {
+        struct Mute;
+
+        impl Stage for Mute {
+            fn id(&self) -> &'static str {
+                "mute"
+            }
+
+            fn process_block(
+                &mut self,
+                _input: &[f32],
+                output: &mut [f32],
+            ) -> Result<(), StageError> {
+                output.fill(0.0);
+                Ok(())
+            }
+
+            fn latency_samples(&self) -> usize {
+                0
+            }
+
+            fn reset(&mut self) {}
+        }
+
+        let mut rig = Rig::new(Box::new(Mute), 48_000);
+        for _ in 0..10 * TICKS_PER_SECOND {
+            rig.own_clock_tick(48_000, 0, true);
+        }
+        assert_eq!(rig.underruns(), 0);
+        assert!(!rig.faulted());
+    }
+
+    #[test]
+    fn a_finished_worker_is_joined_and_a_hung_one_is_let_go() {
+        let quick = std::thread::spawn(|| {});
+        assert!(join_within(quick, WORKER_JOIN_TIMEOUT));
+
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let hung = std::thread::spawn(move || {
+            let _released = blocked.recv();
+        });
+        let started = std::time::Instant::now();
+        assert!(!join_within(hung, std::time::Duration::from_millis(50)));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        drop(release);
+    }
+
+    #[test]
+    fn a_detached_pump_leaves_the_shared_meters_to_its_successor() {
+        let mut rig = Rig::new(Box::new(Passthrough), 48_000);
+        rig.levels.update(&[0.0; 480], &[0.0; 480]);
+        rig.detached.store(true, Ordering::Release);
+        rig.capture(CALLBACK_FRAMES);
+        rig.work();
+        assert!(rig.levels.input().abs() < f32::EPSILON, "no meter write");
+        rig.levels.update(&[0.5], &[0.5]);
+        let levels = Arc::clone(&rig.levels);
+        drop(rig);
+        assert!(
+            (levels.input() - 0.5).abs() < f32::EPSILON,
+            "no reset on drop"
+        );
     }
 
     #[test]
