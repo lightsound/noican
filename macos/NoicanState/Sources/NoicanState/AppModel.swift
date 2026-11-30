@@ -79,6 +79,7 @@ public struct AppModel: Hashable, Sendable {
     public var messages: MessageSlots
     public var virtualOutputLevel: VirtualOutputLevel
     public var isInputSilent: Bool
+    public var lastFaultRestartUptime: Double?
     public var isEngineAvailable: Bool
     public var isProcessingAllowed: Bool
 
@@ -95,6 +96,7 @@ public struct AppModel: Hashable, Sendable {
         messages: MessageSlots = MessageSlots(),
         virtualOutputLevel: VirtualOutputLevel = .nominal,
         isInputSilent: Bool = false,
+        lastFaultRestartUptime: Double? = nil,
         isEngineAvailable: Bool = true,
         isProcessingAllowed: Bool = true
     ) {
@@ -110,6 +112,7 @@ public struct AppModel: Hashable, Sendable {
         self.messages = messages
         self.virtualOutputLevel = virtualOutputLevel
         self.isInputSilent = isInputSilent
+        self.lastFaultRestartUptime = lastFaultRestartUptime
         self.isEngineAvailable = isEngineAvailable
         self.isProcessingAllowed = isProcessingAllowed
     }

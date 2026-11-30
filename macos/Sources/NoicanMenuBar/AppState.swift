@@ -332,7 +332,7 @@ extension AppState {
             if model.engineErrorMessage == nil {
                 diagnostics.recordFault(health, activeModelID: model.selectedModelID)
             }
-            dispatch(.engineFaulted)
+            dispatch(.engineFaulted(uptime: ProcessInfo.processInfo.systemUptime))
             return
         }
         if !health.running {

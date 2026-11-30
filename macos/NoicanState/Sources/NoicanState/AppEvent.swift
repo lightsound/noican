@@ -18,7 +18,7 @@ public enum AppEvent: Hashable, Sendable {
     case inputSampleRateChanged
     case monitorTripped
     case monitorTargetBecameUnsafe(reason: String)
-    case engineFaulted
+    case engineFaulted(uptime: Double)
     case engineStoppedUnexpectedly
     case audioStalled
     case virtualOutputLevelObserved(VirtualOutputLevel)

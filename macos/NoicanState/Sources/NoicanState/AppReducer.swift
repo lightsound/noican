@@ -33,8 +33,8 @@ public enum AppReducer {
             return monitorTripped(state)
         case let .monitorTargetBecameUnsafe(reason):
             return monitorTargetBecameUnsafe(state, reason)
-        case .engineFaulted:
-            return engineFaulted(state)
+        case let .engineFaulted(uptime):
+            return engineFaulted(state, uptime: uptime)
         case .engineStoppedUnexpectedly:
             return runtimeStopObserved(state, "Engine stopped unexpectedly")
         case .audioStalled:
@@ -412,19 +412,6 @@ extension AppReducer {
         return (state, [])
     }
 
-    private static func engineFaulted(
-        _ state: AppModel
-    ) -> (state: AppModel, effects: [AppEffect]) {
-        guard state.mode != .off, !state.isBusy, let session = state.liveSession else {
-            return (state, [])
-        }
-        var state = state
-        state.machine = .settled(
-            .failed("Audio fault — turn noise cancellation off and on", session: session)
-        )
-        return (state, [])
-    }
-
     private static func runtimeStopObserved(
         _ state: AppModel,
         _ message: String
@@ -464,7 +451,7 @@ extension AppReducer {
         return (state, [.stopEngine])
     }
 
-    private static func startTransition(
+    static func startTransition(
         _ state: AppModel,
         monitor: Bool,
         revertInputUID: String?
