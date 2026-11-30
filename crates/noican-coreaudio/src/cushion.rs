@@ -8,20 +8,40 @@ pub(crate) const VARIABLE: &str = "NOICAN_SPLIT_CUSHION_MS";
 
 pub(crate) const SHIPPED_SAMPLES: usize = 2_400;
 
+pub(crate) const ENGINE_RATE_SAMPLES: usize = 1_680;
+
+pub(crate) const MEASURED_FRAMES: usize = 512;
+
 const ENGINE_RATE: usize = 48_000;
 
 const MILLISECONDS: RangeInclusive<usize> = 1..=500;
 
-pub(crate) fn requested(value: Option<&str>) -> Result<usize, String> {
+pub(crate) fn shipped(
+    capture_rate: u32,
+    capture_frames: Option<usize>,
+    render_frames: Option<usize>,
+) -> usize {
+    let measured = |frames: Option<usize>| frames.is_some_and(|frames| frames <= MEASURED_FRAMES);
+    if usize::try_from(capture_rate) == Ok(ENGINE_RATE)
+        && measured(capture_frames)
+        && measured(render_frames)
+    {
+        ENGINE_RATE_SAMPLES
+    } else {
+        SHIPPED_SAMPLES
+    }
+}
+
+pub(crate) fn requested(value: Option<&str>) -> Result<Option<usize>, String> {
     let Some(value) = value else {
-        return Ok(SHIPPED_SAMPLES);
+        return Ok(None);
     };
     value
         .trim()
         .parse::<usize>()
         .ok()
         .filter(|milliseconds| MILLISECONDS.contains(milliseconds))
-        .map(|milliseconds| milliseconds * ENGINE_RATE / 1_000)
+        .map(|milliseconds| Some(milliseconds * ENGINE_RATE / 1_000))
         .ok_or_else(|| {
             format!(
                 "{VARIABLE} must be a whole number of milliseconds from {} to {}, got {value:?}",
@@ -73,16 +93,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_unset_variable_keeps_the_shipped_cushion() {
-        assert_eq!(requested(None), Ok(SHIPPED_SAMPLES));
+    fn an_unset_variable_leaves_the_choice_to_the_shipped_rule() {
+        assert_eq!(requested(None), Ok(None));
+    }
+
+    #[test]
+    fn the_smaller_cushion_ships_only_for_the_measured_configuration() {
+        assert_eq!(shipped(48_000, Some(512), Some(512)), ENGINE_RATE_SAMPLES);
+        assert_eq!(shipped(48_000, Some(128), Some(256)), ENGINE_RATE_SAMPLES);
+        for rate in [16_000, 24_000, 44_100, 96_000] {
+            assert_eq!(
+                shipped(rate, Some(512), Some(512)),
+                SHIPPED_SAMPLES,
+                "{rate}"
+            );
+        }
+        for (capture, render) in [
+            (Some(2_048), Some(512)),
+            (Some(512), Some(1_024)),
+            (None, Some(512)),
+            (Some(512), None),
+        ] {
+            assert_eq!(
+                shipped(48_000, capture, render),
+                SHIPPED_SAMPLES,
+                "{capture:?} {render:?}"
+            );
+        }
     }
 
     #[test]
     fn a_millisecond_count_becomes_engine_samples() {
-        assert_eq!(requested(Some("35")), Ok(1_680));
-        assert_eq!(requested(Some(" 50 ")), Ok(SHIPPED_SAMPLES));
-        assert_eq!(requested(Some("1")), Ok(48));
-        assert_eq!(requested(Some("500")), Ok(24_000));
+        assert_eq!(requested(Some("35")), Ok(Some(1_680)));
+        assert_eq!(requested(Some(" 50 ")), Ok(Some(SHIPPED_SAMPLES)));
+        assert_eq!(requested(Some("1")), Ok(Some(48)));
+        assert_eq!(requested(Some("500")), Ok(Some(24_000)));
     }
 
     #[test]

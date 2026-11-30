@@ -12,9 +12,7 @@ use std::{
 
 use noican_core::capture::{MAX_NATIVE_RATE, MIN_NATIVE_RATE};
 use noican_core::{IntensityControl, Stage, StageError, StagePublisher, SwitchingEngine};
-use noican_coreaudio::{
-    CoreAudioError, Runtime, StreamLevels, VirtualOutputChannels, WORKER_BLOCK_SAMPLES,
-};
+use noican_coreaudio::{CoreAudioError, Runtime, StreamLevels, WORKER_BLOCK_SAMPLES};
 use noican_models::{
     ModelSpec,
     fetch::{FetchError, FetchEvent, FetchStep},
@@ -306,34 +304,6 @@ impl Engine {
             .map_err(|error| EngineError::Fetch(model.to_owned(), error))
     }
 
-    /// See docs/adr/0004-aggregate-output-routing.md#aggregate-channel-routing.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`EngineError`] when the model is unknown or cannot be
-    /// prepared, the channel range is invalid, the transport refuses to
-    /// start, or a newer control operation superseded this one.
-    pub fn start_aggregate(
-        &self,
-        aggregate_device: u32,
-        virtual_output_first_channel: u32,
-        virtual_output_channel_count: u32,
-        model: &str,
-    ) -> Result<(), EngineError> {
-        require_known_model(model)?;
-        let virtual_output =
-            VirtualOutputChannels::new(virtual_output_first_channel, virtual_output_channel_count)?;
-        self.start_with(model, |engine, levels, monitor_state| {
-            Runtime::start(
-                aggregate_device,
-                virtual_output,
-                engine,
-                levels,
-                monitor_state,
-            )
-        })
-    }
-
     /// See docs/adr/0003-coreaudio-transport.md#split-transport-native-capture.
     ///
     /// # Errors
@@ -507,7 +477,7 @@ impl Engine {
         }
     }
 
-    /// See docs/adr/0004-aggregate-output-routing.md#transport-routing-diagnostics.
+    /// See docs/adr/0004-output-routing.md#transport-routing-diagnostics.
     #[must_use]
     pub fn routing_description(&self) -> String {
         self.control()
@@ -918,36 +888,6 @@ mod tests {
             assert!(
                 !matches!(error, EngineError::InvalidCaptureRate(_)),
                 "a valid rate must not be blamed: {error}"
-            );
-            #[cfg(not(target_os = "macos"))]
-            assert!(
-                error.to_string().contains("only on macOS"),
-                "portable builds refuse the transport: {error}"
-            );
-        }
-    }
-
-    #[test]
-    fn start_aggregate_rejects_an_empty_virtual_output_range_before_any_slow_work() {
-        let engine = engine();
-        let error = engine
-            .start_aggregate(0, 2, 0, PASSTHROUGH_ID)
-            .expect_err("empty range");
-        assert!(
-            error
-                .to_string()
-                .starts_with("virtual output routing failed"),
-            "unhelpful message: {error}"
-        );
-        for first in [0, 2] {
-            let error = engine
-                .start_aggregate(0, first, 2, PASSTHROUGH_ID)
-                .expect_err("no device 0");
-            assert!(
-                !error
-                    .to_string()
-                    .starts_with("virtual output routing failed: the virtual output reports"),
-                "a valid layout must not be blamed: {error}"
             );
             #[cfg(not(target_os = "macos"))]
             assert!(

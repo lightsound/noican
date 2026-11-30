@@ -63,8 +63,8 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
     applied without a limiter, a documented design decision — the
     measured post-gain peak keeps ≈1.9 dB of headroom at a 0.7-peak
     input).
-11. Select Off. Confirm the private Aggregate Device disappears and
-    the virtual microphone no longer receives new processed audio.
+11. Select Off. Confirm the virtual microphone no longer receives new
+    processed audio.
 
 On a failure the header status shows a one-line `Error` and the full
 message renders under the mode control (the header never grows, so the
@@ -93,19 +93,18 @@ preallocated lock-free queue. The Core Audio callback never loads a model.
 
 ## Microphone switching
 
-The private aggregate is composed around the microphone at start time,
-so changing it while running rebuilds the transport.
+The transport is built around the microphone at start time, so
+changing it while running rebuilds the transport.
 
 1. While On (or Preview), select a different physical microphone in the
    list: after a brief busy state the engine must return to Running (or
    Previewing) with the same model, now capturing from the new device.
-   A short gap is inherent; a crash, a stale aggregate in Audio MIDI
-   Setup, or a dead stream is a failure.
+   A short gap is inherent; a crash or a dead stream is a failure.
 2. Newly connected input devices must appear in the list within a
    moment, without reopening anything; disconnected ones must disappear.
 3. Select a non-48 kHz microphone (a Bluetooth headset, or a 44.1 kHz
-   device) while Off, then select On: the engine must start through the
-   split native-capture transport and reach Running (see the dedicated
+   device) while Off, then select On: the engine must capture at the device's
+   own rate and reach Running (see the dedicated
    native-rate procedure, [native-rate-capture.md](native-rate-capture.md))
    — the Phase 0 refusal of telephony-rate
    devices and the later refusal of 44.1 kHz-family devices are both
@@ -113,8 +112,8 @@ so changing it while running rebuilds the transport.
 4. *(Requires a device whose rate lies outside the 8–192 kHz range the
    capture resampler converts, or whose rate is unreadable; real
    hardware like this is rare — skip when none is available. A
-   44.1 kHz-only interface is **not** such a device any more: it takes
-   the split path, see [native-rate-capture.md](native-rate-capture.md).)*
+   44.1 kHz-only interface is **not** such a device any more: it is
+   captured and resampled, see [native-rate-capture.md](native-rate-capture.md).)*
    Select such a device while
    Off, then select On: the refusal must be **instant** (a pre-flight
    reads the snapshot's capability — no busy spinner, no teardown),
@@ -144,8 +143,8 @@ this build:
    30-minute session.
 4. **Switching stability**: live model switches across all listed models
    produce no crash, no blowup, only the bounded fade.
-5. **Clean stop**: selecting Off tears down AUHAL and the private aggregate;
-   nothing stale remains in Audio MIDI Setup; the app quits cleanly.
+5. **Clean stop**: selecting Off tears down both audio units; the
+   microphone-in-use indicator clears; the app quits cleanly.
 6. **16 kHz models are audible** *(new)*: Hush and UL-UNAS produce clearly
    audible, intelligible speech in the live path.
 6b. **Hush loudness parity** *(2026-08-31 fix)*: at strength **100%**

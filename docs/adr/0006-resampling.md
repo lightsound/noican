@@ -90,10 +90,10 @@ Source: `crates/noican-coreaudio/src/cushion.rs`, `SHIPPED_SAMPLES`.
 
 Silence pushed into the output ring before the units start: the
 initial cushion absorbing Bluetooth burst jitter, and the drift
-servo's occupancy target (50 ms at 48 kHz unless the experiment
-variable of `split-cushion-experiment` says otherwise). This is
-added latency of the split path only; the aggregate path is
-untouched.
+servo's occupancy target (35 ms for a 48 kHz microphone with
+buffers of at most 512 frames and 50 ms for any other, unless the experiment variable of
+`split-cushion-experiment` says otherwise). This is
+added latency.
 
 Source: `crates/noican-coreaudio/src/macos/split.rs`, `start`.
 
@@ -200,8 +200,8 @@ platform-independently so they stay unit-tested on every CI target:
    see the type's docs for the alternatives weighed.)
 2. **Clock drift** ([`DriftServo`] + the fractional phase step of the
    same resampler): with the microphone and the virtual output on
-   separate AUHAL instances there is no Aggregate Device to absorb
-   the clock split, so drift is compensated by adapting the effective
+   separate AUHAL instances nothing else absorbs the clock split,
+   so drift is compensated by adapting the effective
    conversion ratio a few hundred ppm around the nominal ratio,
    steered by the buffered-sample occupancy between the two clock
    domains (docs/tech-research.md §4.2, the DIY fallback). The servo

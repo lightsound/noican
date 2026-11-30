@@ -11,11 +11,8 @@ checked by `scripts/adr-links.py`.
 
 Source: `crates/noican-coreaudio/src/macos/mod.rs`, `Runtime::output_underruns`.
 
-Diagnostic: output callbacks that were fully starved — zero
-real samples popped — after the ring first produced audio (the
-unprimed ramp-up on the aggregate path is start-up latency, not
-underrun, and partial shortfalls are benign block-quantization
-jitter). A count that keeps growing means the inference worker
+Diagnostic: output callbacks that found the output ring short of
+a full buffer (see `output-underrun-counting`). A count that keeps growing means the inference worker
 misses its 10 ms block budget — audible as dropouts in
 recordings from the virtual microphone. Resettable via
 [`Runtime::reset_debug_stats`] for per-model attribution.
@@ -81,8 +78,7 @@ callbacks). Reads 0 while stopped. A growing
 count means the inference worker misses its 10 ms block budget for
 the active model — audible as dropouts in recordings from the
 virtual microphone, while the preview monitor masks it behind its
-re-priming cushion. Counted on both transports (aggregate and
-split).
+re-priming cushion.
 
 Cumulative since start or the last [`noican_engine_reset_debug_stats`];
 reset after a model switch to attribute underruns to one model.
@@ -94,8 +90,7 @@ full.
 
 A full ring means the inference worker (or the capture side) fell
 behind by more than the whole ring — audible as clipped input
-reaching the models. Counted on both transports (aggregate and
-split), cumulative since start or the last
+reaching the models. Cumulative since start or the last
 [`noican_engine_reset_debug_stats`]; reads 0 while stopped.
 
 Source: `crates/noican-ffi/src/lib.rs`, `NoicanHealth::worker_blocks`.
@@ -174,13 +169,12 @@ only selects the prefix of the one-time routing line.
 
 Source: `macos/Sources/NoicanMenuBar/EngineDiagnostics.swift`, `EngineDiagnostics.sample`.
 
-Where the engine output lands, as AUHAL reports it: inside
-the aggregate (channel map) on the aggregate path, or the
+Where the engine output lands, as AUHAL reports it: the
 virtual output's channel count and the render format sized
-from it on the split path. Neither is visible otherwise,
-and this is the line to read when the virtual microphone
-records silence. The prefixes differ so the acceptance
-procedures can pin each transport's line by name.
+from it. It is not visible otherwise, and this is the line to
+read when the virtual microphone records silence. The line
+keeps the `Split output routing` prefix the acceptance
+procedures pin.
 
 Source: `macos/Sources/NoicanMenuBar/EngineDiagnostics.swift`, `EngineDiagnostics.sample`.
 
@@ -271,28 +265,12 @@ the Preview state: they move whenever the engine runs.
 
 Source: `crates/noican-coreaudio/src/callback.rs`, `OutputFeed`.
 
-The output side of a render callback on either transport: pops the
-worker's output ring into the device buffer as dual mono
-([`fill_dual_mono`]) and counts underruns, by one of two rules chosen
-when the feed is built.
-
-On a ring that starts empty (the aggregate transport) a callback
-counts as an underrun only when it delivered no real sample
-at all *after* the ring first produced audio. The ramp-up before that
-is start-up latency, not underrun: the aggregate transport's ring
-starts empty (the worker needs one full block of input before it
-produces anything), so counting it would flag every model, including
-ones that never miss the budget. Partial shortfalls are excluded on
-purpose too: the worker writes 480-sample blocks into (typically)
-smaller I/O periods, so a few benign partial zero-fills occur on every
-model while the ring's phase cushion forms. A fully starved callback,
-by contrast, means the worker fell a whole I/O period behind — audible
-as dropouts in recordings from the virtual microphone.
-
-Source: `crates/noican-coreaudio/src/callback.rs`, `OutputFeed::primed`.
-
-Whether any sample has ever been popped. Callback-thread-only
-state, hence no atomic.
+The output side of the render callback: pops the worker's output
+ring into the device buffer as dual mono ([`fill_dual_mono`]) and
+counts every callback that finds the ring short as an underrun.
+The removed aggregate transport, whose ring started empty, counted
+only callbacks that delivered no real sample at all after the ring
+first produced audio; that rule left with it.
 
 Source: `crates/noican-coreaudio/src/callback.rs`, `OutputFeed::primed_ring`.
 

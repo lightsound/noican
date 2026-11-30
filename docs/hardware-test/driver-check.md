@@ -45,10 +45,12 @@ Phase 1 must cover the Noican driver.
    ```
 
 6. Coexistence: with stock BlackHole 2ch also installed, start the engine
-   and confirm the private aggregate is composed around the **Noican**
-   device (`com.lightsound.noican.mic_UID`; the 0.1.0 driver's
+   and confirm the engine renders to the **Noican** device
+   (`com.lightsound.noican.mic_UID`; the 0.1.0 driver's
    `com.lightsound.noican.2ch_UID` is also a Noican device to the app),
-   not `BlackHole2ch_UID` — the app prefers the Noican driver when both
+   not `BlackHole2ch_UID` — a recording from Noican Microphone carries
+   the processed voice and one from BlackHole 2ch stays silent. The app
+   prefers the Noican driver when both
    are present (docs/driver.md, "Coexistence"). Then uninstall stock
    BlackHole (or test the Noican-only state first) and confirm the app
    still selects the Noican device.
@@ -75,35 +77,34 @@ installed, then the [composite](composite-microphone.md) and
 
 1. **Shape**: Audio MIDI Setup lists Noican Microphone as a one-channel
    48 kHz device, `CFBundleShortVersionString` reads `0.2.0`, and the
-   engine's `Aggregate composed` line reports the virtual output with
-   `out 1`.
-2. **Aggregate maps**: `Aggregate output routing` reads `channel map
-   requested [0], … read back after initialize [0]` on the built-in
-   microphone and `[-1, -1, 0]` / `[-1, -1, 0]` on the MV7i.
-3. **Mono recordings, level unchanged**: QuickTime recordings from the
+   engine's `Split output routing` line reports `virtual output
+   channels 1`.
+2. **Mono recordings, level unchanged**: QuickTime recordings from the
    Noican virtual microphone read `channels: 1` (or two identical
    channels, recorded as a QuickTime behaviour) on the built-in
-   microphone, the MV7i, and a Bluetooth headset (split transport, whose
+   microphone, the MV7i, and a Bluetooth headset (the
    `Split output routing` line reads `1` three times), and each RMS is
    within ±1.5 dB of the 2-channel driver's channel 0 for the same
    microphone (same-session swap preferred; otherwise the 2026-09-05
    figures: −19.6, −26.7, −21.0 dBFS).
-4. **Preview and level notice**: Preview plays as before; the Noican
+3. **Preview and level notice**: Preview plays as before; the Noican
    Microphone slider at 50% shows the notice within a second and clears
    at maximum — the device's single control exists at one channel too.
-5. **Re-selection recorded**: whether a meeting application (or
+4. **Re-selection recorded**: whether a meeting application (or
    QuickTime) that had Noican Microphone selected under the 0.1.0 driver
    needed it selected again after the UID change, as observed.
-6. **Old driver still served**: with the 0.1.0 (2-channel) driver — or
+5. **Old driver still served**: with the 0.1.0 (2-channel) driver — or
    stock BlackHole 2ch — installed instead, the same app build starts and
    records dual mono as before; with stock BlackHole and the Noican
    driver both present the Noican device is preferred as before.
 
 Scored on 2026-09-11
-([record](../acceptance/2026-09-11-1ch-driver.md)): 1–4 and 6 pass, 5
-recorded as "not needed" for QuickTime; stock BlackHole coexistence,
-Driver check steps 4, 6 and 8 not covered. The level clause of
-criterion 3 was evidenced by recording the Noican virtual microphone
+([record](../acceptance/2026-09-11-1ch-driver.md)), when the list
+also carried an aggregate channel-map criterion as item 2 and the
+items below it were numbered one higher: all passed except
+re-selection, recorded as "not needed" for QuickTime; stock BlackHole
+coexistence, Driver check steps 4, 6 and 8 not covered. The level
+clause of criterion 2 was evidenced by recording the Noican virtual microphone
 and the raw physical microphone at the same moment under Passthrough
 (difference ≤ 0.1 dB on every path and on both drivers), which removes
 the operator's speech level from the comparison; that paired method is

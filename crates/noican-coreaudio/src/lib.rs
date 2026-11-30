@@ -18,7 +18,6 @@ mod pump;
 pub mod routing;
 
 pub use observe::{StreamLevels, WorkerBlockStats};
-pub use routing::VirtualOutputChannels;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -87,7 +86,7 @@ pub enum CoreAudioError {
     /// See docs/adr/0005-preview-monitor.md#monitor-refusal-message-contract.
     #[error("the built-in speakers would feed back")]
     MonitorSpeakerOutput,
-    /// See docs/adr/0004-aggregate-output-routing.md#virtual-output-routing-fail-closed.
+    /// See docs/adr/0004-output-routing.md#virtual-output-routing-fail-closed.
     #[error("virtual output routing failed: {0}")]
     OutputRouting(String),
     /// This build does not target macOS.
@@ -102,21 +101,6 @@ pub struct Runtime;
 
 #[cfg(not(target_os = "macos"))]
 impl Runtime {
-    /// Rejects startup on non-macOS targets.
-    ///
-    /// # Errors
-    ///
-    /// Always returns [`CoreAudioError::UnsupportedPlatform`].
-    pub fn start(
-        _aggregate_device: u32,
-        _virtual_output: VirtualOutputChannels,
-        _engine: SwitchingEngine,
-        _levels: Arc<StreamLevels>,
-        _monitor_state: Arc<std::sync::atomic::AtomicI32>,
-    ) -> Result<Self, CoreAudioError> {
-        Err(CoreAudioError::UnsupportedPlatform)
-    }
-
     /// Rejects split-transport startup on non-macOS targets.
     ///
     /// # Errors

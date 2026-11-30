@@ -87,8 +87,7 @@ fault).
 
 Source: `crates/noican-engine/src/lib.rs`, `Engine::start_with`.
 
-Shared start flow behind `Engine::start_aggregate` and
-`Engine::start_native`: claims an epoch (tearing down any
+Start flow behind `Engine::start_native`: claims an epoch (tearing down any
 running transport), prepares the stage and engine unlocked, starts
 the runtime through `start_runtime`, and commits unless a newer
 control operation superseded the epoch.
@@ -286,8 +285,7 @@ the 44.1 kHz family, 88.2/96 kHz interfaces; the Rust side refuses
 exotic rates whose ratio to 48 kHz does not reduce to small
 terms) and resampled to 48 kHz inside
 the transport by the exact rational ratio, with clock drift
-between the two devices compensated there. No Aggregate Device
-is involved. The virtual output's channel count is not passed:
+between the two devices compensated there. The virtual output's channel count is not passed:
 the Rust side reads it from the device once its output AUHAL is
 bound to it and sizes the render format from that (one client
 channel per device channel; a device reporting none refuses the

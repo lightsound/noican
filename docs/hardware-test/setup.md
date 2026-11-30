@@ -14,11 +14,11 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
   (`external/noican-driver/scripts/build-driver.sh`, Developer-ID-signed;
   see docs/driver.md), or stock BlackHole 2ch as the Phase 0 fallback.
 - Headphones. Phase 0 has no AEC and must not be evaluated through speakers.
-- A 48 kHz-capable microphone (the built-in microphone works) for the
-  aggregate-path checks, and a microphone that cannot run at 48 kHz for
-  the native-capture checks — any device from 8 to 192 kHz is captured
-  natively through the split transport and resampled to 48 kHz inside
-  it by the exact ratio (issue #7): a Bluetooth headset on a telephony
+- A 48 kHz-capable microphone (the built-in microphone works), and a
+  microphone that cannot run at 48 kHz for the native-capture checks —
+  any device from 8 to 192 kHz is captured at its own rate and
+  resampled to 48 kHz by the exact ratio (issue #7): a Bluetooth
+  headset on a telephony
   profile (HFP/SCO at 8/16/24 kHz), or a 44.1 kHz-family device
   (44.1/22.05/11.025 kHz, e.g. a headset whose microphone only exposes
   CD-family rates). For telephony profiles expect narrow-band quality,
@@ -27,8 +27,9 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
   — both are properties of Bluetooth, noted in the UI, not defects. A
   44.1 kHz device is full-band; only the conversion is noted. Devices
   whose rate is unreadable or outside 8–192 kHz are refused.
-- A **composite input/output microphone** for the aggregate-routing
-  checks: a 48 kHz-capable USB microphone that also exposes output
+- A **composite input/output microphone** for the
+  [composite-microphone](composite-microphone.md) checks: a
+  48 kHz-capable USB microphone that also exposes output
   channels (a headphone jack — e.g. the Shure MV7+), or an audio
   interface with both inputs and outputs. Such a device appears in Audio
   MIDI Setup as *one* device with both an input and an output side; a

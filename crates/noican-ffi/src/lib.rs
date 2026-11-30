@@ -155,35 +155,6 @@ pub unsafe extern "C" fn noican_engine_destroy(handle: *mut c_void) {
     drop(unsafe { Box::from_raw(handle.cast::<EngineHandle>()) });
 }
 
-/// See docs/adr/0004-aggregate-output-routing.md#aggregate-channel-routing.
-///
-/// # Safety
-///
-/// `handle` must be a live engine handle and `model_id` must point to a
-/// valid NUL-terminated string for the duration of this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn noican_engine_start(
-    handle: *mut c_void,
-    aggregate_device: u32,
-    virtual_output_first_channel: u32,
-    virtual_output_channel_count: u32,
-    model_id: *const c_char,
-) -> i32 {
-    let Some(handle) = (unsafe { engine_handle(handle) }) else {
-        return FAILURE;
-    };
-    let model = match unsafe { model_id_str(model_id) } {
-        Ok(model) => model,
-        Err(error) => return handle.fail(error),
-    };
-    handle.record(handle.engine.start_aggregate(
-        aggregate_device,
-        virtual_output_first_channel,
-        virtual_output_channel_count,
-        model,
-    ))
-}
-
 /// See docs/adr/0003-coreaudio-transport.md#split-transport-native-capture.
 ///
 /// # Safety
@@ -375,7 +346,7 @@ pub unsafe extern "C" fn noican_monitor_device_error(
     }
 }
 
-/// See docs/adr/0004-aggregate-output-routing.md#transport-routing-diagnostics.
+/// See docs/adr/0004-output-routing.md#transport-routing-diagnostics.
 ///
 /// # Safety
 ///
@@ -876,41 +847,6 @@ mod tests {
             assert!(
                 !error.contains("invalid capture sample rate"),
                 "a valid rate must not be blamed: {error}"
-            );
-            #[cfg(not(target_os = "macos"))]
-            assert!(
-                error.contains("only on macOS"),
-                "portable builds refuse the transport: {error}"
-            );
-        }
-        unsafe { noican_engine_destroy(handle) };
-    }
-
-    #[test]
-    fn start_rejects_an_empty_virtual_output_range_before_any_slow_work() {
-        let handle = unsafe { noican_engine_create(ptr::null()) };
-        assert!(!handle.is_null());
-        let model = c"passthrough";
-        let result = unsafe { noican_engine_start(handle, 0, 2, 0, model.as_ptr()) };
-        assert_eq!(result, FAILURE);
-        let error = read_string(|buffer, capacity| unsafe {
-            noican_engine_last_error(handle, buffer, capacity)
-        })
-        .expect("range refusal records an error");
-        assert!(
-            error.starts_with("virtual output routing failed"),
-            "unhelpful message: {error}"
-        );
-        for first in [0, 2] {
-            let result = unsafe { noican_engine_start(handle, 0, first, 2, model.as_ptr()) };
-            assert_eq!(result, FAILURE);
-            let error = read_string(|buffer, capacity| unsafe {
-                noican_engine_last_error(handle, buffer, capacity)
-            })
-            .expect("start failure records an error");
-            assert!(
-                !error.starts_with("virtual output routing failed: the virtual output reports"),
-                "a valid layout must not be blamed: {error}"
             );
             #[cfg(not(target_os = "macos"))]
             assert!(

@@ -28,7 +28,6 @@ final class AppState: ObservableObject {
     }
 
     private(set) var allDevices: [AudioDeviceInfo] = []
-    private let aggregate = AggregateDevice()
     var engine: RustEngine?
     private var faultPollTask: Task<Void, Never>?
     private var lastFrameCount: UInt64 = 0
@@ -111,7 +110,6 @@ final class AppState: ObservableObject {
         switch effect {
         case .stopEngine:
             engine?.stop()
-            aggregate.destroy()
         case let .startEngine(attempt):
             startEngine(attempt)
         case let .setMonitor(enabled):
@@ -136,9 +134,7 @@ final class AppState: ObservableObject {
             }
             return
         }
-        let aggregate = self.aggregate
         let modelID = attempt.modelID
-        let snapshotCapture = model.inputDevices.first { $0.uid == attempt.inputUID }?.capture
         Task.detached {
             guard await MicrophoneAccess.isGranted() else {
                 await self.finishStart(captureRate: nil, error: MicrophoneAccess.deniedMessage)
@@ -146,29 +142,22 @@ final class AppState: ObservableObject {
             }
             var captureRate: Double?
             let result = Result {
-                if Self.shouldUseAggregate(for: input.id, snapshot: snapshotCapture) {
-                    let composition = try aggregate.create(
-                        input: input, virtualOutput: virtualOutput
-                    )
-                    try engine.start(composition, model: modelID)
-                } else {
-                    try AggregateDevice.ensure48k(
-                        virtualOutput, role: "virtual output \"\(virtualOutput.name)\""
-                    )
-                    if AudioDeviceCatalog.advertisesSampleRate(input.id, 48_000) == true {
-                        _ = try? AggregateDevice.ensure48k(
-                            input, role: "microphone \"\(input.name)\""
-                        )
-                    }
-                    let rate = AudioDeviceCatalog.nominalSampleRate(input.id) ?? 0
-                    captureRate = rate
-                    try engine.startNative(
-                        inputDevice: input.id,
-                        virtualOutput: virtualOutput.id,
-                        captureRate: rate,
-                        model: modelID
+                try AudioDeviceCatalog.ensure48k(
+                    virtualOutput, role: "virtual output \"\(virtualOutput.name)\""
+                )
+                if AudioDeviceCatalog.advertisesSampleRate(input.id, 48_000) == true {
+                    _ = try? AudioDeviceCatalog.ensure48k(
+                        input, role: "microphone \"\(input.name)\""
                     )
                 }
+                let rate = AudioDeviceCatalog.nominalSampleRate(input.id) ?? 0
+                captureRate = rate
+                try engine.startNative(
+                    inputDevice: input.id,
+                    virtualOutput: virtualOutput.id,
+                    captureRate: rate,
+                    model: modelID
+                )
             }
             await self.finishStart(captureRate: captureRate, error: result.errorMessage)
         }
@@ -360,8 +349,7 @@ extension AppState {
         diagnostics.sample(
             health,
             of: engine,
-            activeModelID: model.selectedModelID,
-            splitTransport: activeCaptureRate != nil
+            activeModelID: model.selectedModelID
         )
     }
 }
@@ -420,53 +408,6 @@ extension AppState {
             return
         }
         dispatch(.monitorTargetErrorChanged(RustEngine.monitorTargetError))
-    }
-
-    private nonisolated static func shouldUseAggregate(
-        for device: AudioObjectID,
-        snapshot: CaptureSupport?
-    ) -> Bool {
-        let environment = ProcessInfo.processInfo.environment
-        if environment["NOICAN_SPLIT_CUSHION_MS"] != nil {
-            return false
-        }
-        guard environment["NOICAN_AGGREGATE_TRANSPORT"] != nil else {
-            return needsAggregateRefusal(for: device, snapshot: snapshot)
-        }
-        if let advertises48k = AudioDeviceCatalog.advertisesSampleRate(device, 48_000) {
-            return advertises48k
-        }
-        if let nominal = AudioDeviceCatalog.nominalSampleRate(device),
-           case .unsupported = CaptureSupport.classify(
-               supports48kHz: false, nominalRate: nominal
-           ) {
-            return true
-        }
-        if case .nativeRate = snapshot {
-            return false
-        }
-        return true
-    }
-
-    private nonisolated static func needsAggregateRefusal(
-        for device: AudioObjectID,
-        snapshot: CaptureSupport?
-    ) -> Bool {
-        guard let nominal = AudioDeviceCatalog.nominalSampleRate(device) else {
-            if case .nativeRate = snapshot {
-                return false
-            }
-            return true
-        }
-        guard abs(nominal - nominal.rounded()) <= 1e-6 else {
-            return true
-        }
-        if case .unsupported = CaptureSupport.classify(
-            supports48kHz: false, nominalRate: nominal
-        ) {
-            return true
-        }
-        return false
     }
 
     private func finishStart(captureRate: Double?, error: String?) {

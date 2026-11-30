@@ -19,63 +19,14 @@ coreaudiod restart, post-sleep stall) without reporting an error.
 
 Source: `crates/noican-coreaudio/src/macos/mod.rs`, `Runtime::routing_description`.
 
-Diagnostic: how the render stream is routed into the device. On
-the aggregate transport: the output channel count AUHAL reports for
-the aggregate, the channel map requested, and the map read back
-after `AudioUnitInitialize` (the point where AUHAL reconciles its
-configuration with the device; whether it may alter a map there is
-not documented, which is why the read-back is recorded rather
-than assumed). On the split transport: the output channel count
-AUHAL reports for the virtual output device, the render format
-set from it, and that format read back after initialize (see the
-`split` module). Meant for the one-time start log on hardware, where
-neither the map's effect nor the format negotiation can otherwise
-be observed. The two transports' descriptions start differently
-(`aggregate output channels …` / `virtual output channels …`).
-
-Source: `crates/noican-coreaudio/src/macos/mod.rs`, `configure_auhal`.
-
-Dual mono: as many client channels as the virtual output has, so a
-one-to-one channel map can feed every one of them (crate::routing).
-A 1-channel virtual output yields the mono format of old.
-
-Source: `crates/noican-coreaudio/src/macos/mod.rs`, `set_render_channel_map`.
-
-Places the render stream (one client channel per virtual-output
-channel) on the virtual output's channels inside the aggregate device
-(see [`crate::routing`] for the bug and the decision).
-
-The recipe follows Apple's AUHAL notes ("Channel Maps", reproduced
-verbatim in `PortAudio`'s `src/hostapi/coreaudio/notes.txt`): for
-output, the map is an `SInt32` array sized by the device's channel
-count — "Get the Format of the AUHAL's output Element == 0" — with
-every entry `-1` except `map[deviceOutputChannel] = clientChannel`,
-each client channel named once.
-That device-side format is read from `kAudioUnitScope_Output`,
-element 0 (the only place it lives; TN2091 notes it is never
-writable, so the client format set on the input scope cannot leak
-into the read). The map is set on that same scope and element:
-the property is documented for the input and output scopes, and
-`PortAudio`'s Core Audio host API (`pa_mac_core.c`) — the shipping
-implementation this was checked against — sets the output-element
-map on the output scope, after the stream formats and before
-`AudioUnitInitialize`, which is the order used here. AUHAL's default
-map (identity: client `i` → device `i`) is what sent the engine
-output into a headphone-equipped microphone's own outputs.
-
-The capture direction keeps AUHAL's default map (client channel 0 ←
-device input channel 0 = the microphone, which is the first
-subdevice); it is deliberately not touched here.
-
-Source: `crates/noican-coreaudio/src/macos/mod.rs`, `describe_applied_channel_map`.
-
-Reads the output channel map back for the start-time diagnostics.
-Called after `AudioUnitInitialize`, the point where AUHAL reconciles
-its configuration with the device: before it, a read would only echo
-the array the setter just accepted. On hardware the map's effect is
-otherwise invisible, so this — together with the requested map — is
-the first thing to look at when the virtual microphone stays silent.
-Never fails the start: an unreadable map is reported as such.
+Diagnostic: how the render stream is routed into the device: the
+output channel count AUHAL reports for the virtual output device,
+the render format set from it, and that format read back after
+`AudioUnitInitialize` (the point where AUHAL reconciles its
+configuration with the device; see the `split` module). Meant for
+the one-time start log on hardware, where the format negotiation
+cannot otherwise be observed. The description starts with
+`virtual output channels …`.
 
 ## auhal-direction-scopes
 
@@ -96,29 +47,6 @@ Channel count of the output element's stream format on `scope`:
 [`AUDIO_UNIT_SCOPE_OUTPUT`] is the device side (what the hardware
 carries), [`AUDIO_UNIT_SCOPE_INPUT`] the client side (the render
 format this transport set, as AUHAL holds it).
-
-## capture-backlog-shedding
-
-Decided 2026-11-28; recorded here because code comments are banned.
-
-On the aggregate transport capture and render run in one callback
-at one rate, so whatever the worker falls behind by never drains:
-after a stall it works through the queued input and the same amount
-sits in the output ring for good. Measured with the real feeds, the
-microphone delay went from 14.7 ms to 208 ms after one 200 ms stall
-and was unchanged a minute later. The worker therefore checks the
-capture ring at each block boundary and, once more than
-`MAX_CAPTURE_BACKLOG` samples wait (the largest callback plus two
-worker blocks, about 105 ms), discards all but the newest block.
-The listener already heard silence for the stalled span, so the
-discarded audio is the part that could only have arrived late.
-Shorter stalls are left alone on purpose: shedding them would turn
-a delay nobody notices into an audible gap, so the delay can still
-grow to the limit but no further, and a long stall resets it.
-Discarded samples are added to the input-overrun counter, which
-already means "captured audio that never reached the models". The
-split transport needs none of this; its drift servo pulls the
-output ring back to its target.
 
 ## capture-error-contract
 
@@ -144,9 +72,7 @@ to the running callback.
 Source: `crates/noican-coreaudio/src/macos/mod.rs`, `Capture::buffer`.
 
 Preallocated landing buffer for `AudioUnitRender` (mono,
-[`MAX_CALLBACK_FRAMES`]). On the aggregate transport the render
-buffer AUHAL hands over carries one channel per virtual-output
-channel, so it cannot double as the mono capture target.
+[`MAX_CALLBACK_FRAMES`]).
 
 Source: `crates/noican-coreaudio/src/macos/mod.rs`, `set_max_frames_per_slice`.
 
@@ -177,9 +103,7 @@ on the split transport a microphone running at 8 kHz can deliver
 cycle followed by a success is still an isolated dropout. The fault
 therefore needs both a second consecutive failed cycle and 100 ms
 of failed capture.
-100 ms matches the stall the aggregate worker absorbs before it
-sheds (see `capture-backlog-shedding`): shorter gaps are treated as
-dropouts on both sides of the capture ring. A render that keeps
+Shorter gaps are treated as dropouts. A render that keeps
 failing faults on the first failed cycle at which both conditions
 hold, so up to one cycle past 100 ms (the tenth failed cycle of 512
 frames at 48 kHz, about 107 ms) and at worst after two cycles of
@@ -246,9 +170,7 @@ reducer pre-flight selections without touching Core Audio.
 Source: `macos/NoicanState/Sources/NoicanState/InputDevice.swift`, `CaptureSupport.engineRate`.
 
 The device can run at the 48 kHz engine rate: captured through
-the split transport at 48 kHz since 2026-11-29; before that, and
-still behind `NOICAN_AGGREGATE_TRANSPORT`, through the private
-Aggregate Device (see transport-shape-decision).
+the split transport at 48 kHz (see transport-shape-decision).
 
 Source: `macos/NoicanState/Sources/NoicanState/InputDevice.swift`, `CaptureSupport.classify`.
 
@@ -320,18 +242,15 @@ drive [`noican_core::SwitchingEngine`] so the processing path — including
 the 16 kHz polyphase resampling in [`noican_core::FramedStage`] — is the
 exact code the CLI comparison mode exercises.
 
-Two transport shapes exist: one AUHAL on a private Aggregate Device
-for 48 kHz-capable microphones (the original path, unchanged), and a
-split transport — a native-rate capture AUHAL plus a 48 kHz virtual-
-output AUHAL bridged by a drift-compensating resampler — for
-telephony-profile microphones such as Bluetooth headsets (issue #7).
-On the aggregate path the engine output is rendered as one client
-channel per virtual-output channel (the mono engine sample duplicated
-into each — dual mono, like the split path and the monitor) and
-steered to the virtual output's channels with an explicit one-to-one
-AUHAL channel map ([`routing`]), so a microphone with its own output
-channels (a headphone jack) does not capture the engine output ahead
-of the virtual output.
+One transport shape exists, the split transport: a native-rate
+capture AUHAL plus a 48 kHz virtual-output AUHAL bridged by a
+drift-compensating resampler. The engine output is rendered as one
+client channel per virtual-output channel (the mono engine sample
+duplicated into each — dual mono, like the monitor). The transport
+on a private Aggregate Device that 48 kHz-capable microphones used
+before was removed on 2026-11-29
+(`docs/adr/0004-output-routing.md`, section
+`aggregate-transport-removal`).
 
 Real-time rules (docs/tech-research.md §9): the Core Audio render
 callback only calls `AudioUnitRender`, moves `f32` samples through
@@ -377,30 +296,13 @@ Source: `crates/noican-coreaudio/src/macos/mod.rs`, `render_samples`.
 The interleaved `f32` samples a render callback may write — the first
 buffer of the list AUHAL handed over, bounded by [`render_geometry`] —
 with their channel count, or `None` for a malformed list (no buffers,
-or a null data pointer). Shared by the three render callbacks
-(aggregate, split output, preview monitor).
+or a null data pointer). Shared by the two render callbacks
+(split output, preview monitor).
 
 # Safety
 
 `data` must be the non-null buffer list AUHAL passed to the running
 render callback; the slice must not outlive that callback.
-
-Source: `crates/noican-coreaudio/src/macos/mod.rs`, `render_callback`.
-
-Render callback of the aggregate AUHAL: captures the microphone frames
-of this cycle into the preallocated mono landing buffer, pushes them to
-the input ring, and fills the (one channel per virtual-output channel)
-render buffer from the output ring, duplicating each engine sample
-into every channel of its frame — the same dual-mono shape the split
-transport's output callback and the preview monitor produce.
-Real-time rules (docs/tech-research.md §9): no allocation, no locks;
-a callback larger than the frame bound faults instead of allocating;
-ring overrun drops samples; underrun renders silence.
-
-Source: `crates/noican-coreaudio/src/macos/mod.rs`, `render_callback`.
-
-The render buffer is silenced so nothing stale can reach the
-virtual output should AUHAL play it despite the error.
 
 ## render-geometry-zero-channel
 
@@ -431,30 +333,43 @@ Whether the split transport can also serve 48 kHz microphones, and
 with how little added delay, can only be measured on hardware, and
 hardware sessions are scarce. One environment variable,
 `NOICAN_SPLIT_CUSHION_MS`, turns a single session into a sweep
-without a rebuild: when it is set, every microphone takes the split
-transport and the output cushion is that many milliseconds; when it
-is unset the cushion is the shipped one. (Since 2026-11-29 the split
-transport is the default anyway, see transport-shape-decision; the
-variable still sets the cushion.) The variable carries both the switch and
-the value so the two cannot disagree. It is read once per start, on
+without a rebuild: when it is set, the output cushion is that many
+milliseconds; when it is unset the cushion is the shipped one. It
+is read once per start, on
 the starting thread. A value that is not a whole number from 1 to
 500 refuses the start by name instead of falling back, because a
 silent fallback would attribute a measurement to the wrong cushion.
-This is an experiment switch, not a setting: remove it with the
-decision on the aggregate transport.
-
-Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.shouldUseAggregate`.
-
-The Swift side only tests whether the variable is present, before
-any device fact is read; the value is parsed in one place, in Rust.
-A present but malformed value therefore reaches the split start and
-is refused there.
+This is an experiment switch for hardware sweeps, not a setting.
 
 Source: `crates/noican-coreaudio/src/cushion.rs`, `SHIPPED_SAMPLES`.
 
-The cushion every split start uses when the variable is unset:
-50 ms, chosen for Bluetooth burst jitter and accepted on hardware.
-It is added latency of the split path only.
+The cushion a split start uses when the variable is unset, unless
+the rule of `shipped` below picks the smaller one: 50 ms, chosen for Bluetooth
+burst jitter and accepted on hardware. It is added latency of the
+split path only.
+
+Source: `crates/noican-coreaudio/src/cushion.rs`, `shipped`.
+
+The cushion follows the measured configuration because the
+evidence does. A microphone capturing at 48 kHz whose capture and
+render buffers are both read as at most `MEASURED_FRAMES` (512)
+gets `ENGINE_RATE_SAMPLES`, 35 ms: on the built-in microphone with
+512-frame buffers every cushion
+from 50 ms down to 20 ms ran ten minutes without an underrun, and
+35 ms is the smallest gap-free cushion of the simulator for that
+case (1,680 samples), which leaves the measured 20 ms as margin
+rather than as the setting. It delivers the microphone about 11 to
+17 ms earlier than 50 ms did. Every other rate keeps 50 ms: no
+smaller cushion was measured there, and the simulator asks for more
+than 35 ms at 16 kHz and 24 kHz with 512-frame callbacks. A larger
+or unreadable buffer keeps 50 ms as well: a capture callback of
+2,048 frames outlasts a 35 ms cushion by itself, and nothing above
+512 frames was measured (whether 50 ms is enough there is a
+separate, open question that this rule leaves as it was). The
+buffer sizes are only known once both
+units are bound, so the ring is primed after that. The
+measurements are in
+`docs/acceptance/2026-11-29-split-cushion-delay-sweep.md`.
 
 Source: `crates/noican-coreaudio/src/cushion.rs`, `phase_estimate`.
 
@@ -480,12 +395,12 @@ The servo's proportional residual (0.48 samples per ppm of drift)
 and real scheduling jitter come on top. A hardware sweep must not
 use the estimate to rule a cushion out.
 
-The aggregate transport needs none of this because capture and
-render are the same callback: only the 480-against-buffer-size
-quantization remains, which the simulator settles at 448 samples.
-For a 48 kHz microphone with 512-frame buffers the simulator clips
+The removed aggregate transport needed none of this because
+capture and render were the same callback: only the
+480-against-buffer-size quantization remained, which the simulator
+settled at 448 samples. For a 48 kHz microphone with 512-frame buffers the simulator clips
 at 1,440 samples and is gap-free at 1,680, so the split path costs
-roughly 21 to 26 ms more delay than the aggregate path at that
+roughly 21 to 26 ms more delay than the aggregate path did at that
 buffer size, before any jitter margin. Smaller device buffers
 lower it (gap-free at 960 samples with 128 frames).
 
@@ -522,16 +437,15 @@ the routing line now shows.
 
 Source: `crates/noican-coreaudio/src/macos/split.rs`.
 
-Split transport for non-48 kHz microphones (issue #7): two AUHAL
-instances bridged by a drift-compensating worker.
+Split transport: two AUHAL instances bridged by a
+drift-compensating worker. Built for non-48 kHz microphones
+(issue #7) and the only transport since 2026-11-29.
 
-An Aggregate Device drives all its subdevices at one nominal rate, and
-the Noican virtual output only supports 44.1/48 kHz, so a microphone
-that cannot run at 48 kHz — a telephony-profile Bluetooth headset
-(HFP at 8/16/24 kHz), a 44.1 kHz-family device (44.1/22.05/
-11.025 kHz), or a high-rate-only interface (88.2/96 kHz) — cannot
-share an aggregate with the 48 kHz virtual output. This module
-instead opens:
+The Noican virtual output only supports 44.1/48 kHz, and a
+microphone may be unable to run there — a telephony-profile
+Bluetooth headset (HFP at 8/16/24 kHz), a 44.1 kHz-family device
+(44.1/22.05/11.025 kHz), or a high-rate-only interface
+(88.2/96 kHz). This module opens:
 
 - an **input-only AUHAL** on the microphone device with a client
   format at its native rate (AUHAL performs no sample-rate conversion
@@ -541,7 +455,7 @@ instead opens:
   (the count is read from the device once the unit is bound to it —
   [`crate::routing::split_render_channels`]) and the mono engine
   sample duplicated into every one of them (dual mono, like the
-  aggregate path and the preview monitor).
+  preview monitor).
 
 The two units run on separate device clocks. The inference worker
 bridges them: it drains the native-rate capture ring, converts to
@@ -558,8 +472,7 @@ The output ring is primed with a cushion of silence (see
 cushion and the servo's occupancy target; the servo does not depend
 on the ratio.
 
-Real-time rules (docs/tech-research.md §9) hold as on the aggregate
-path: the capture callback only calls `AudioUnitRender` into a
+Real-time rules (docs/tech-research.md §9): the capture callback only calls `AudioUnitRender` into a
 preallocated buffer, pushes into a lock-free ring, and signals the
 worker's semaphore; the output callback only pops the output ring
 (silence on underrun); all resampling runs on the worker with state
@@ -625,10 +538,6 @@ domains, converting to the engine rate with a drift-compensating
 resampler steered by ring occupancy
 ([`noican_core::capture`]).
 
-No Aggregate Device is involved: an aggregate drives all
-subdevices at one rate, so it cannot hold a 16 kHz microphone and
-the 48 kHz virtual output at the same time.
-
 `levels` and `monitor_state` behave exactly as in
 [`Runtime::start`].
 
@@ -658,12 +567,11 @@ the standard rate families (Bluetooth telephony profiles at
 virtual output; the transport renders one client channel per output
 channel that device reports (read on the Rust side once the output
 AUHAL is bound to it — no channel count crosses this ABI) and refuses
-to start when it reports none. No Aggregate Device is involved: the
+to start when it reports none. The
 microphone is captured natively and resampled to 48 kHz inside the
 transport by the exact rational ratio, with clock drift between the
 two devices compensated by a ring-occupancy servo.
-The split path adds a 50 ms output cushion; the aggregate path
-([`noican_engine_start`]) is unchanged.
+The split path adds an output cushion (`split-cushion-experiment`).
 
 Missing model weights are downloaded first (on this control thread,
 without holding the control lock).
@@ -698,12 +606,12 @@ to start instead.
 
 Source: `macos/NoicanState/Sources/NoicanState/AppModel.swift`, `EngineSession.inputUID`.
 
-Microphone the running transport was built around (the aggregate
-is composed at start time, so a live change means a rebuild).
+Microphone the running transport was built around (the transport
+is bound at start time, so a live change means a rebuild).
 
 Source: `macos/NoicanState/Sources/NoicanState/AppModel.swift`, `StartAttempt.inputUID`.
 
-Microphone to compose the aggregate around. Captured at claim
+Microphone to build the transport around. Captured at claim
 time: the *selection* can be reassigned by device hot-plug during
 the busy window, but the transport is bound to this device.
 
@@ -775,60 +683,9 @@ the transport keeps running.
 
 Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.startEngine`.
 
-Snapshot capability, kept as the fallback vote for the
-transport-shape decision below.
-
-Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.shouldUseAggregate`.
-
-Decided 2026-11-29, replacing the rule that 48 kHz-capable
-microphones take the aggregate path.
-
-Transport shape for a start effect: every microphone whose live
-nominal rate the split transport can convert (8 to 192 kHz) is
-captured through the split transport. The reason is a measured
-failure, not a preference: on the aggregate transport the audio
-reaching the virtual microphone broke after about 37 minutes and
-was silent after about an hour on the built-in microphone, with no
-counter or fault in the app, while the split transport ran 75
-minutes clean
-(`docs/acceptance/2026-11-29-aggregate-long-run-failure-and-split-control.md`).
-The mechanism is inferred, not proven: the aggregate's IO also
-reads the Noican device's input, and the driver clears its whole
-ring when a reader is ahead of the last write; the split transport
-opens that device for output only and corrects clock drift itself.
-The cost is the split cushion's added delay, which the hardware
-sweep of the split-cushion experiment still has to measure.
-
-The decision is made from *live* facts at effect time, because a
-rate-change rebuild can race a profile flip. The aggregate path
-remains for two cases only. A device sitting at a rate the split
-transport cannot convert goes to it, because its `ensure48k`
-produces the precise refusal; that includes a nominal rate that is
-not a whole number of hertz, which the engine's capture-rate
-validation rejects while `ensure48k` accepts anything within half
-a hertz of 48 kHz. And when the nominal rate cannot be
-read at all, the reducer's snapshot decides as before: a
-`.nativeRate` pre-flight takes the split path, anything else falls
-open onto the aggregate path, where `ensure48k` either returns at
-once or refuses.
-
-`NOICAN_AGGREGATE_TRANSPORT`, when present in the environment,
-restores the former rule (advertised 48 kHz support means
-aggregate) so the failure can be reproduced and the two transports
-compared without a rebuild. Like `NOICAN_SPLIT_CUSHION_MS`, which
-outranks it, it is an experiment switch and goes away with the
-decision to delete the aggregate transport.
-
-Source: `macos/Sources/NoicanMenuBar/AppState.swift`, `AppState.needsAggregateRefusal`.
-
-The default rule above, kept apart from the former rule so the
-switch selects between two whole functions.
-
-Before a split start, a microphone that advertises 48 kHz is asked
-to run there, best effort: the aggregate path used to do this, and
-without it a device left at a telephony rate by another app would
-be captured narrow-band although it can do better. A refusal is
-ignored and the device is captured at the rate it has.
+Every start takes the split transport; the decision and what it
+gave up are in `docs/adr/0004-output-routing.md`, section
+`aggregate-transport-removal`.
 
 ## worker-pump
 
@@ -836,8 +693,9 @@ Decided 2026-11-28; recorded here because code comments are banned.
 
 Source: `crates/noican-coreaudio/src/pump.rs`, `Pump`.
 
-Both transports used to carry their own worker loop, written against
-macOS types, so neither loop could run anywhere but on a Mac with
+The two transports of the time each carried their own worker loop,
+written against macOS types, so neither loop could run anywhere but
+on a Mac with
 audio hardware, and every timing question (a clock that drifts, a
 capture that drops out, an output device that goes silent) could
 only be answered in a hardware session. The loop is now one portable
@@ -852,15 +710,11 @@ names a macOS type.
 
 Source: `crates/noican-coreaudio/src/pump.rs`, `ClockBridge`.
 
-The two transports differ in one fact: whether capture and render
-share a clock. That fact is the optional bridge. Without it the
-pump is the aggregate worker, which sheds a stale backlog at block
-boundaries (see `capture-backlog-shedding`) and feeds the engine
-the samples as they arrive. With it the pump is the split worker:
-each chunk passes the resampler, the drift servo is fed after every
-block, and the output-side heartbeat is watched. A transport cannot
-shed and resample at once because there is no bridge state in which
-both branches run.
+Capture and render run on separate clocks, and the bridge is what
+joins them: each chunk passes the resampler, the drift servo is fed
+after every block, and the output-side heartbeat is watched. The
+bridge was optional while the aggregate transport, whose capture
+and render shared a clock, used the same pump without it.
 
 Source: `crates/noican-coreaudio/src/pump.rs`, `Pump::new`.
 
@@ -879,17 +733,4 @@ and an integer accumulator decides how many capture callbacks fall
 between two render callbacks. That makes hours of drift, a dropout
 or a dead output a deterministic unit test. What the simulator does
 not model is scheduling: callbacks never preempt the worker and
-never arrive late, so it bounds the logic, not the jitter margin,
-and the hardware gate for retiring the aggregate path still stands.
-
-Source: `crates/noican-coreaudio/src/pump.rs`, `tests::the_pump_matches_the_loops_it_replaced`.
-
-The test module keeps a copy of the two loops the pump replaced
-(`tests::FormerLoops`) and requires bit-identical rendered samples
-and identical overrun, underrun and fault readings under a
-pseudo-random schedule that includes stalls, floods and starved
-phases, for a shared clock and for 44.1 and 48 kHz own-clock
-capture. It is the evidence that the move changed no behavior
-while no hardware run exists for it. Delete the copy and this test
-with the first change that alters the pump's behavior on purpose;
-from then on the scenario tests carry the contract.
+never arrive late, so it bounds the logic, not the jitter margin.

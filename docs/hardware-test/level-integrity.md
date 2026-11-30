@@ -16,21 +16,18 @@ below).
   changes nothing; the models change the signal, not its nominal level
   (Hush carries a measured makeup gain, see
   [functional test 10b](functional-test.md)).
-- **Noican captures the microphone at unity and does not apply the
-  microphone's system input slider on the aggregate path.** Measured
-  with the built-in microphone: moving System Settings › Sound ›
-  Input's slider for the *microphone* from the middle to maximum
-  changed a direct recording by +7.6 dB and the Noican recording by
-  1.4 dB — within the spread of repeated speech, i.e. no effect. The
-  aggregate's AUHAL reads the device's raw input stream. On the split
-  transport (non-48 kHz microphones, which are opened directly rather
-  than through an aggregate) the same holds within the evidence so far:
-  the 2026-09-05 Bluetooth measurement
+- **Noican captures the microphone at unity and, within the evidence
+  so far, does not apply the microphone's system input slider.** The
+  evidence on the current transport is one pair of recordings: the
+  2026-09-05 Bluetooth measurement
   ([record](../acceptance/2026-09-05-dual-mono-level-integrity.md)) read
   −23.2 dBFS with the headset's slider at the middle and −21.0 dBFS at
   maximum (+2.2 dB), which the operator attributed to speech variance —
-  far from the +7.6 dB a direct recording shows for a slider that is
-  applied. One pair of recordings; a repeat would firm the figure up.
+  far from the +7.6 dB a direct recording of the built-in microphone
+  shows for a slider that is applied. The built-in microphone itself
+  has not been measured on this transport (its earlier figure was
+  taken on the aggregate transport, removed on 2026-11-29), so
+  criterion 6 below asks for that pair.
 - **The Noican Microphone device has a volume control and a mute of its
   own** (System Settings › Sound › Input, with the Noican Microphone
   selected; Audio MIDI Setup shows the same controls). The
@@ -113,9 +110,9 @@ channel.
 
 1. Noican channels differ from each other (on a 2-channel file: one
    `SILENT`, or a gap larger than 0.1 dB), or the single channel of a
-   1-channel file is `SILENT`: a routing regression — the aggregate path
+   1-channel file is `SILENT`: a routing regression — the transport
    must feed every virtual-output channel on this build; check the
-   `Aggregate output routing` line and file it.
+   `Split output routing` line and file it.
 2. Noican channels alike, far below the direct recording, and the
    popover shows the turned-down/muted line: the Noican Microphone
    slider. Raise it in System Settings and re-record; if it drops again
@@ -146,7 +143,7 @@ Then, with the engine running on the Noican Microphone:
 
 Run the Level integrity procedure above; the build passes when:
 
-1. **Every virtual-output channel fed on the aggregate path**: with the
+1. **Every virtual-output channel fed**: with the
    built-in microphone (Passthrough, 100%, Noican Microphone slider at
    maximum) the virtual-microphone recording carries the same signal on
    every channel — `channels: 1` on the current 1-channel Noican
@@ -154,14 +151,14 @@ Run the Level integrity procedure above; the build passes when:
    and channel 0's RMS is within ±1 dB of a same-settings recording on
    the previous build (across the driver swap: within ±1.5 dB of the
    2-channel driver's channel 0, ideally measured in the same session
-   by swapping drivers). The `Aggregate output routing` line shows
-   `channel map requested [0], read back [0]` on the 1-channel driver
-   (`[0, 1]` on a 2-channel virtual output).
+   by swapping drivers). The `Split output routing` line's three
+   counts equal the virtual output's channel count (1 on the 1-channel
+   driver, 2 on a 2-channel virtual output).
 2. **The same on a composite device**: the same with the MV7i (or
-   another input/output device), and the `Aggregate output routing`
-   line shows the one-to-one map read back unchanged after initialize
-   — `[-1, -1, 0]` for a stereo headphone jack on the 1-channel driver,
-   `[-1, -1, 0, 1]` on a 2-channel virtual output.
+   another input/output device); the three channel counts on the
+   `Split output routing` line are unchanged by the microphone's own
+   output channels (the rest of the line — buffer sizes, cushion — may
+   differ between microphones).
 3. **Both ears**: the virtual microphone's signal, played back from a
    recording or monitored through a consumer app, is heard in both
    ears of a pair of headphones.
@@ -173,13 +170,13 @@ Run the Level integrity procedure above; the build passes when:
 5. **Everything else as before**: Preview, model switching, and the
    underrun diagnostics (zero on a light model) behave exactly as on
    the earlier records.
-6. **Split path level**: a Bluetooth (or other native-rate) headset
-   recording is unchanged (every channel fed — `channels: 1` on the
-   1-channel driver — at the same level as before; the `Split output
-   routing` line's three counts equal the device's channel count), and
-   two additional recordings through Noican — the headset's *system*
-   input slider at the middle and at maximum — settle whether the
-   split transport applies that slider. Record the two RMS values and
-   the conclusion, and keep the Level integrity section's second
+6. **Native-rate microphone and the system input slider**: a
+   Bluetooth (or other native-rate) headset recording is unchanged
+   (every channel fed — `channels: 1` on the 1-channel driver — at the
+   same level as before), and two additional recordings through Noican
+   per microphone — its *system* input slider at the middle and at
+   maximum, for the built-in microphone and for the headset — settle
+   whether the transport applies that slider. Record the RMS values
+   and the conclusion, and keep the Level integrity section's second
    bullet in step with the accumulated evidence (first pair recorded
-   2026-09-05: +2.2 dB, attributed to speech variance).
+   2026-09-05 on the headset: +2.2 dB, attributed to speech variance).

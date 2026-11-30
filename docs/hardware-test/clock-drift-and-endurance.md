@@ -5,11 +5,10 @@ Part of the [macOS Build and Hardware Test Plan](../macos-hardware-test.md).
 ## Clock drift and endurance
 
 The physical microphone and virtual output use different clocks; this is the
-acceptance test for whatever bridges them: since 2026-11-29 the split
-transport's drift servo by default, and Aggregate Device drift
-compensation when the app is launched with
-`NOICAN_AGGREGATE_TRANSPORT=1`. Record which transport ran from the
-routing line (`Split output routing` or `Aggregate output routing`).
+acceptance test for what bridges them, the split transport's drift
+servo. Record the routing line (`Split output routing`) with its
+cushion and buffer sizes. The aggregate transport this procedure
+also covered was removed on 2026-11-29.
 
 1. Use a physical USB microphone where possible, because its clock is
    clearly independent from BlackHole.
@@ -22,11 +21,8 @@ routing line (`Split output routing` or `Aggregate output routing`).
    - no increasing timing error,
    - no engine fault,
    - bounded memory use,
-   - on the aggregate transport only: Aggregate Device remains alive;
-     on the split transport: the underrun counter stays at zero.
+   - the underrun counter stays at zero.
 6. Repeat sleep/wake, microphone disconnect/reconnect, and app quit/relaunch.
-   Resource teardown must not leave a visible or reusable stale aggregate
-   (aggregate transport only).
 
 Record this result separately for each macOS major version under support,
 especially macOS 26.
@@ -56,5 +52,6 @@ the second — then silence or near silence 15 to 20 minutes later)
 while "no engine fault" and
 "Aggregate Device remains alive" pass, which is the problem: the app
 does not notice. The split transport showed no such pattern in two
-runs of 75 minutes and is the default since. A two-hour run of the split
-transport with the full procedure is still outstanding.
+runs of 75 minutes; the aggregate transport was removed. A two-hour
+run of the split transport with the full procedure is still
+outstanding.

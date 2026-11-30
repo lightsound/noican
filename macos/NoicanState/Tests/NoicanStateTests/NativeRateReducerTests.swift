@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Capture-support classification")
 struct CaptureSupportTests {
-    @Test("48 kHz-capable devices take the aggregate path regardless of idle rate")
+    @Test("48 kHz-capable devices are captured at the engine rate regardless of idle rate")
     func engineRate() {
         #expect(CaptureSupport.classify(supports48kHz: true, nominalRate: 44_100) == .engineRate)
         #expect(CaptureSupport.classify(supports48kHz: true, nominalRate: 48_000) == .engineRate)

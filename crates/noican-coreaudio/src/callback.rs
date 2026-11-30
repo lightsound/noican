@@ -56,7 +56,7 @@ pub fn render_geometry(
     RenderGeometry { channels, frames }
 }
 
-/// See docs/adr/0004-aggregate-output-routing.md#dual-mono-rendering.
+/// See docs/adr/0004-output-routing.md#dual-mono-rendering.
 pub fn fill_dual_mono(
     samples: &mut [f32],
     channels: usize,
@@ -139,58 +139,17 @@ impl RenderFailures {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
-const MAX_CAPTURE_BACKLOG: usize = MAX_CALLBACK_FRAMES + 2 * crate::WORKER_BLOCK_SAMPLES;
-
-#[cfg(any(target_os = "macos", test))]
-pub(crate) fn shed_capture_backlog(
-    ring: &mut Consumer<f32>,
-    keep: usize,
-    dropped: &AtomicU64,
-) -> usize {
-    let queued = ring.slots();
-    if queued <= MAX_CAPTURE_BACKLOG {
-        return 0;
-    }
-    let stale = queued - keep.min(queued);
-    let Ok(chunk) = ring.read_chunk(stale) else {
-        return 0;
-    };
-    chunk.commit_all();
-    dropped.fetch_add(u64::try_from(stale).unwrap_or(u64::MAX), Ordering::Relaxed);
-    stale
-}
-
 /// See docs/adr/0002-engine-diagnostics.md#output-underrun-counting.
 #[derive(Debug)]
 pub struct OutputFeed {
     ring: Consumer<f32>,
     underruns: Arc<AtomicU64>,
-    primed: bool,
-    counts_shortfalls: bool,
 }
 
 impl OutputFeed {
-    /// Wraps the consumer end of the output ring and the underrun counter
-    /// the control plane reads.
-    #[must_use]
-    pub const fn new(ring: Consumer<f32>, underruns: Arc<AtomicU64>) -> Self {
-        Self {
-            ring,
-            underruns,
-            primed: false,
-            counts_shortfalls: false,
-        }
-    }
-
     #[cfg(any(target_os = "macos", test))]
     pub(crate) const fn primed_ring(ring: Consumer<f32>, underruns: Arc<AtomicU64>) -> Self {
-        Self {
-            ring,
-            underruns,
-            primed: true,
-            counts_shortfalls: true,
-        }
+        Self { ring, underruns }
     }
 
     /// See docs/adr/0002-engine-diagnostics.md#output-underrun-counting.
@@ -202,8 +161,7 @@ impl OutputFeed {
             short |= sample.is_none();
             sample
         });
-        self.primed |= delivered;
-        if self.primed && (!delivered || (short && self.counts_shortfalls)) {
+        if !delivered || short {
             self.underruns.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -378,64 +336,6 @@ mod tests {
         let feed = CaptureFeed::new(producer, Arc::clone(&overruns));
         feed.lose(512);
         assert_eq!(overruns.load(Ordering::Relaxed), 512);
-    }
-
-    #[test]
-    fn a_backlog_within_the_limit_is_left_alone() {
-        let (mut producer, mut consumer) = RingBuffer::new(MAX_CAPTURE_BACKLOG * 2);
-        let dropped = AtomicU64::new(0);
-        for _ in 0..MAX_CAPTURE_BACKLOG {
-            producer.push(0.5_f32).expect("ring has room");
-        }
-        assert_eq!(shed_capture_backlog(&mut consumer, 480, &dropped), 0);
-        assert_eq!(consumer.slots(), MAX_CAPTURE_BACKLOG);
-        assert_eq!(dropped.load(Ordering::Relaxed), 0);
-    }
-
-    #[test]
-    fn a_backlog_past_the_limit_keeps_only_the_newest_samples() {
-        let (mut producer, mut consumer) = RingBuffer::new(MAX_CAPTURE_BACKLOG * 2);
-        let dropped = AtomicU64::new(0);
-        let total = MAX_CAPTURE_BACKLOG + 1_000;
-        for index in 0..total {
-            let marker = if index < total - 480 { 0.0_f32 } else { 1.0 };
-            producer.push(marker).expect("ring has room");
-        }
-        assert_eq!(
-            shed_capture_backlog(&mut consumer, 480, &dropped),
-            total - 480
-        );
-        assert_eq!(dropped.load(Ordering::Relaxed), (total - 480) as u64);
-        let kept: Vec<f32> = std::iter::from_fn(|| consumer.pop().ok()).collect();
-        assert_samples(&kept, &[1.0; 480]);
-    }
-
-    #[test]
-    fn output_feed_counts_only_complete_starvation_after_priming() {
-        let (mut producer, consumer) = RingBuffer::new(8);
-        let underruns = Arc::new(AtomicU64::new(0));
-        let mut feed = OutputFeed::new(consumer, Arc::clone(&underruns));
-        let mut stereo = [9.0_f32; 4];
-
-        feed.render(&mut stereo, 2);
-        assert_samples(&stereo, &[0.0; 4]);
-        assert_eq!(underruns.load(Ordering::Relaxed), 0);
-
-        producer.push(0.5).expect("ring has room");
-        feed.render(&mut stereo, 2);
-        assert_samples(&stereo, &[0.5, 0.5, 0.0, 0.0]);
-        assert_eq!(underruns.load(Ordering::Relaxed), 0);
-
-        feed.render(&mut stereo, 2);
-        feed.render(&mut stereo, 2);
-        assert_samples(&stereo, &[0.0; 4]);
-        assert_eq!(underruns.load(Ordering::Relaxed), 2);
-
-        producer.push(0.25).expect("ring has room");
-        producer.push(-0.25).expect("ring has room");
-        feed.render(&mut stereo, 2);
-        assert_samples(&stereo, &[0.25, 0.25, -0.25, -0.25]);
-        assert_eq!(underruns.load(Ordering::Relaxed), 2);
     }
 
     #[test]
